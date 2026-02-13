@@ -1,0 +1,14 @@
+# Build outputs
+build/
+scripts/impl/
+
+# Gowin project files (generated)
+*.gprj.user
+
+# Editor/IDE
+.vscode/
+*.swp
+*~
+
+# OS
+.DS_Store
