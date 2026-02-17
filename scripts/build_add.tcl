@@ -5,6 +5,10 @@ set_device -name GW2A-18C GW2A-LV18PG256C8/I7
 
 # Add FLUID RTL source files
 add_file -type verilog ../rtl/fluid/token_defs.vh
+add_file -type verilog ../rtl/fluid/pe_interface.vh
+add_file -type verilog ../rtl/fluid/pe_port_collector.v
+add_file -type verilog ../rtl/fluid/pe_output_stage.v
+add_file -type verilog ../rtl/fluid/pe_alu_core.v
 add_file -type verilog ../rtl/fluid/token_rom.v
 add_file -type verilog ../rtl/fluid/router.v
 add_file -type verilog ../rtl/fluid/pe_alu.v

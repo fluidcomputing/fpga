@@ -3,6 +3,10 @@
 TOPLEVEL_LANG = verilog
 VERILOG_SOURCES = \
     $(PWD)/../rtl/fluid/token_defs.vh \
+    $(PWD)/../rtl/fluid/pe_interface.vh \
+    $(PWD)/../rtl/fluid/pe_port_collector.v \
+    $(PWD)/../rtl/fluid/pe_output_stage.v \
+    $(PWD)/../rtl/fluid/pe_alu_core.v \
     $(PWD)/../rtl/fluid/token_rom.v \
     $(PWD)/../rtl/fluid/router.v \
     $(PWD)/../rtl/fluid/pe_alu.v \
