@@ -4,6 +4,102 @@ Lessons learned and debugging notes from bringing up the FPGA implementation.
 
 ---
 
+## 2025-02-17: Modular PE Architecture
+
+### Goal
+
+Create reusable building blocks for PEs, mirroring the emulator's `ProcessingElement` trait.
+Enable rapid development of new PE types (Branch, Memory, Fork, etc.).
+
+### New Module Structure
+
+```
+rtl/fluid/
+├── pe_interface.vh      # Standard port definitions, PE class IDs
+├── pe_port_collector.v  # Reusable N-port token collector
+├── pe_output_stage.v    # Reusable output token packaging
+├── pe_alu_core.v        # Pure combinational ALU logic
+└── pe_alu.v             # Composed: collector + core + output
+```
+
+### pe_interface.vh
+
+Defines standard interface macros matching emulator:
+```verilog
+`define PE_INPUT_PORTS \
+    input  wire [`TOKEN_WIDTH-1:0] in_token, \
+    input  wire                    in_valid, \
+    output wire                    in_ready
+
+`define PE_OUTPUT_PORTS \
+    output wire [`TOKEN_WIDTH-1:0] out_token, \
+    output wire                    out_valid, \
+    input  wire                    out_ready
+```
+
+Plus PE class constants (`PE_CLASS_ALU`, `PE_CLASS_BRANCH`, etc.) and firing policies.
+
+### pe_port_collector.v
+
+Reusable N-port token collector with configurable firing:
+- `FIRE_ALL_PORTS` - Wait for all ports (ALU, Branch)
+- `FIRE_ANY_PORT` - Fire on any input (Sink)
+
+Handles:
+- Token acceptance based on port availability
+- Metadata preservation (req_id, flags, seq_id from port 0)
+- Fire signaling and port clearing
+
+### pe_output_stage.v
+
+Reusable output token packaging:
+- Takes 64-bit result + metadata
+- Packages into 256-bit token with destination routing
+- Handles backpressure from router
+
+### pe_alu_core.v
+
+Pure combinational ALU - no state, no handshaking:
+```verilog
+module pe_alu_core (
+    input  [63:0] operand_a,
+    input  [63:0] operand_b,
+    input  [7:0]  operation,
+    output [63:0] result
+);
+```
+
+### Composing a PE
+
+New pe_alu.v is now just composition:
+```verilog
+module pe_alu (...);
+    pe_port_collector #(.NUM_PORTS(3)) collector (...);
+    pe_alu_core core (...);
+    pe_output_stage output_stage (...);
+endmodule
+```
+
+### Adding New PEs
+
+To add pe_branch.v:
+1. Create `pe_branch_core.v` with comparison logic
+2. Compose with 2-port collector + output stage
+3. Done - routing, debug, handshaking all inherited
+
+### Verification
+
+- Simulation: 6/7 tests pass, Result = 5 correct
+- Hardware: UART shows same token flow, 2+3=5 works
+
+### Lessons Learned
+
+1. **Separation of concerns works** - Core logic is now testable in isolation
+2. **Verilog include macros** - `PE_INPUT_PORTS` keeps interfaces consistent
+3. **Parameterized firing** - Same collector works for ALU (all ports) and Sink (any port)
+
+---
+
 ## 2025-02-17: add.json Demo Working
 
 ### The Journey
@@ -161,8 +257,19 @@ Plenty of room for more complex dataflow graphs.
 
 1. **LED debug signals not showing** - Why do sticky registers not work? Hardware works (proven via UART) but LEDs show unexpected state.
 
-2. **Capture all ROM tokens** - Currently only captures 1 of 3 ROM tokens. FIFO timing issue?
+2. **Capture all ROM tokens** - Currently only captures 1 of 3 ROM tokens in UART debug. FIFO timing issue?
 
-3. **Add more PEs** - Next milestone: Branch PE, Memory PE for more complex graphs.
+3. ~~**Add more PEs**~~ - Architecture now supports rapid PE development. Next: implement pe_branch, pe_memory.
 
 4. **Performance measurement** - Add cycle counter to measure tokens/cycle throughput.
+
+5. **Graph loader** - Load dataflow graphs from configuration instead of hardcoded ROM.
+
+6. **Multi-PE routing** - Test router with multiple ALU instances.
+
+## Completed
+
+- [x] add.json demo (2+3=5) working on hardware
+- [x] UART debug monitor for token flow visibility
+- [x] Cocotb simulation test suite
+- [x] Modular PE architecture (collector + core + output)
