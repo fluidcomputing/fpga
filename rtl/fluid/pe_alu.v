@@ -20,7 +20,13 @@ module pe_alu #(
     // Output token interface (to router)
     output reg  [`TOKEN_WIDTH-1:0] out_token,
     output reg                     out_valid,
-    input  wire                    out_ready
+    input  wire                    out_ready,
+
+    // Debug outputs
+    output wire                    dbg_port0_valid,
+    output wire                    dbg_port1_valid,
+    output wire                    dbg_port2_valid,
+    output wire                    dbg_fire
 );
 
     // Port registers
@@ -44,15 +50,35 @@ module pe_alu #(
     wire [7:0]  in_flags  = `GET_FLAGS(in_token);
     wire [15:0] in_seq_id = `GET_SEQ_ID(in_token);
 
-    // Ready to accept if token is for us and port not full
-    wire token_for_us = (in_dest == PE_ID);
-    wire port_available = (in_port == 8'd0 && !port0_valid) ||
-                          (in_port == 8'd1 && !port1_valid) ||
-                          (in_port == 8'd2 && !port2_valid);
-    assign in_ready = token_for_us && port_available;
+    // Ready to accept when target port is available
+    // Router already ensures only our tokens arrive, no need to check dest
+    wire port_available = (in_port == 8'd0) ? !port0_valid :
+                          (in_port == 8'd1) ? !port1_valid :
+                          (in_port == 8'd2) ? !port2_valid : 1'b0;
+    assign in_ready = port_available;
 
     // Fire condition: all 3 ports have valid data
     wire fire = port0_valid && port1_valid && port2_valid && (!out_valid || out_ready);
+
+    // Debug outputs - STICKY (latch if ever true)
+    reg dbg_port0_ever, dbg_port1_ever, dbg_port2_ever, dbg_fire_ever;
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            dbg_port0_ever <= 1'b0;
+            dbg_port1_ever <= 1'b0;
+            dbg_port2_ever <= 1'b0;
+            dbg_fire_ever <= 1'b0;
+        end else begin
+            if (port0_valid) dbg_port0_ever <= 1'b1;
+            if (port1_valid) dbg_port1_ever <= 1'b1;
+            if (port2_valid) dbg_port2_ever <= 1'b1;
+            if (fire) dbg_fire_ever <= 1'b1;
+        end
+    end
+    assign dbg_port0_valid = dbg_port0_ever;
+    assign dbg_port1_valid = dbg_port1_ever;
+    assign dbg_port2_valid = dbg_port2_ever;
+    assign dbg_fire = dbg_fire_ever;
 
     // ALU computation
     reg [63:0] result;

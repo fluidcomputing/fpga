@@ -9,6 +9,7 @@ add_file -type verilog ../rtl/fluid/token_rom.v
 add_file -type verilog ../rtl/fluid/router.v
 add_file -type verilog ../rtl/fluid/pe_alu.v
 add_file -type verilog ../rtl/fluid/pe_sink.v
+add_file -type verilog ../rtl/fluid/debug_uart.v
 add_file -type verilog ../rtl/fluid/top_add.v
 
 # Constraints

@@ -4,6 +4,15 @@ scripts/impl/
 
 # Gowin project files (generated)
 *.gprj.user
+*.gprj
+
+# Simulation outputs
+sim/build/
+test/sim_build/
+test/results.xml
+test/__pycache__/
+*.vcd
+*.fst
 
 # Editor/IDE
 .vscode/

@@ -29,13 +29,28 @@ module router #(
     // Output to Sink
     output reg  [`TOKEN_WIDTH-1:0] sink_token,
     output reg                     sink_valid,
-    input  wire                    sink_ready
+    input  wire                    sink_ready,
+
+    // Debug outputs
+    output wire                    dbg_route_to_alu,
+    output wire                    dbg_route_to_sink,
+    output wire                    dbg_token_accepted
 );
 
-    // Arbitration: simple priority (in0 > in1)
-    // In a real design, use round-robin
-    wire select_in0 = in0_valid;
-    wire select_in1 = in1_valid && !in0_valid;
+    // Arbitration: round-robin between inputs
+    reg last_select;  // 0 = last selected in0, 1 = last selected in1
+
+    wire select_in0 = in0_valid && (!in1_valid || !last_select);
+    wire select_in1 = in1_valid && (!in0_valid || last_select);
+
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n)
+            last_select <= 1'b0;
+        else if (select_in0 && in0_ready)
+            last_select <= 1'b0;
+        else if (select_in1 && in1_ready)
+            last_select <= 1'b1;
+    end
 
     wire [`TOKEN_WIDTH-1:0] selected_token = select_in0 ? in0_token : in1_token;
     wire selected_valid = select_in0 || select_in1;
@@ -57,6 +72,23 @@ module router #(
 
     assign in0_ready = select_in0 && can_accept;
     assign in1_ready = select_in1 && can_accept;
+
+    // Debug: sticky signals for routing decisions
+    reg dbg_ever_route_alu, dbg_ever_route_sink, dbg_ever_accepted;
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            dbg_ever_route_alu <= 1'b0;
+            dbg_ever_route_sink <= 1'b0;
+            dbg_ever_accepted <= 1'b0;
+        end else begin
+            if (can_accept && route_to_alu) dbg_ever_route_alu <= 1'b1;
+            if (can_accept && route_to_sink) dbg_ever_route_sink <= 1'b1;
+            if (can_accept) dbg_ever_accepted <= 1'b1;
+        end
+    end
+    assign dbg_route_to_alu = dbg_ever_route_alu;
+    assign dbg_route_to_sink = dbg_ever_route_sink;
+    assign dbg_token_accepted = dbg_ever_accepted;
 
     // Output to ALU
     always @(posedge clk or negedge rst_n) begin

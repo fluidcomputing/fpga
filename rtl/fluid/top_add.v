@@ -6,43 +6,35 @@
 
 module top_add (
     input  wire clk,          // 27 MHz
-    input  wire btn_start,    // Button to start (directly accent low)
     output wire [5:0] led,    // Status LEDs
     output wire uart_tx       // UART TX for result output
 );
 
-    // Reset generation (simple power-on reset)
-    reg [7:0] rst_cnt = 8'd0;
-    wire rst_n = (rst_cnt == 8'hFF);
+    // Reset generation (longer delay for stability)
+    reg [15:0] rst_cnt = 16'd0;
+    wire rst_n = (rst_cnt == 16'hFFFF);
     always @(posedge clk) begin
-        if (rst_cnt != 8'hFF)
+        if (rst_cnt != 16'hFFFF)
             rst_cnt <= rst_cnt + 1;
     end
 
-    // Button debounce and edge detect
-    reg [2:0] btn_sync;
-    reg btn_prev;
-    wire btn_pressed = btn_sync[2] && !btn_prev;
-    always @(posedge clk) begin
-        btn_sync <= {btn_sync[1:0], !btn_start};  // Invert (directly accent low)
-        btn_prev <= btn_sync[2];
-    end
-
-    // Auto-start after reset (for testing without button)
-    reg auto_started;
+    // Single auto-start pulse after reset
+    reg [1:0] start_state;
     reg start_pulse;
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
-            auto_started <= 1'b0;
+            start_state <= 2'd0;
             start_pulse <= 1'b0;
         end else begin
             start_pulse <= 1'b0;
-            if (!auto_started) begin
-                auto_started <= 1'b1;
-                start_pulse <= 1'b1;
-            end else if (btn_pressed) begin
-                start_pulse <= 1'b1;
-            end
+            case (start_state)
+                2'd0: start_state <= 2'd1;  // Wait one cycle
+                2'd1: begin
+                    start_pulse <= 1'b1;    // Pulse
+                    start_state <= 2'd2;
+                end
+                2'd2: ;  // Done, stay here
+            endcase
         end
     end
 
@@ -70,6 +62,7 @@ module top_add (
     wire [`TOKEN_WIDTH-1:0] alu_out_token;
     wire alu_out_valid, alu_out_ready;
 
+    wire dbg_route_to_alu, dbg_route_to_sink, dbg_token_accepted;
     router u_router (
         .clk(clk),
         .rst_n(rst_n),
@@ -88,10 +81,15 @@ module top_add (
         // To Sink
         .sink_token(sink_in_token),
         .sink_valid(sink_in_valid),
-        .sink_ready(sink_in_ready)
+        .sink_ready(sink_in_ready),
+        // Debug
+        .dbg_route_to_alu(dbg_route_to_alu),
+        .dbg_route_to_sink(dbg_route_to_sink),
+        .dbg_token_accepted(dbg_token_accepted)
     );
 
     // ALU PE
+    wire dbg_port0_valid, dbg_port1_valid, dbg_port2_valid, dbg_fire;
     pe_alu #(
         .PE_ID(16'h1000),
         .OUTPUT_DEST(16'hFFFF),  // -> Sink
@@ -104,7 +102,11 @@ module top_add (
         .in_ready(alu_in_ready),
         .out_token(alu_out_token),
         .out_valid(alu_out_valid),
-        .out_ready(alu_out_ready)
+        .out_ready(alu_out_ready),
+        .dbg_port0_valid(dbg_port0_valid),
+        .dbg_port1_valid(dbg_port1_valid),
+        .dbg_port2_valid(dbg_port2_valid),
+        .dbg_fire(dbg_fire)
     );
 
     // Sink PE
@@ -124,116 +126,55 @@ module top_add (
         .count(sink_count)
     );
 
-    // UART TX for result output (115200 baud at 27 MHz)
-    // 27MHz / 115200 = 234.375 -> use 234
-    localparam UART_DIV = 234;
+    // Sink doesn't need to output for now (debug UART handles monitoring)
+    assign sink_out_ready = 1'b0;
 
-    reg [7:0] uart_data;
-    reg uart_start;
-    wire uart_busy;
-    wire uart_done;
+    // Debug UART Monitor - captures token transfers and sends ASCII debug
+    // Format: "X:DDDD/PP/TT=VVVVVVVVVVVVVVVV\r\n"
+    //   X = R (ROM), A (ALU in), O (ALU out), S (Sink)
+    localparam UART_DIV = 234;  // 27MHz / 115200
 
-    uart_tx #(.CLK_DIV(UART_DIV)) u_uart (
+    debug_uart #(.CLK_DIV(UART_DIV)) u_debug (
         .clk(clk),
         .rst_n(rst_n),
-        .data(uart_data),
-        .start(uart_start),
-        .tx(uart_tx),
-        .busy(uart_busy)
+        // Spy on ROM output
+        .rom_token(rom_token),
+        .rom_valid(rom_valid),
+        .rom_ready(rom_ready),
+        // Spy on Router->ALU
+        .alu_in_token(alu_in_token),
+        .alu_in_valid(alu_in_valid),
+        .alu_in_ready(alu_in_ready),
+        // Spy on ALU->Router
+        .alu_out_token(alu_out_token),
+        .alu_out_valid(alu_out_valid),
+        .alu_out_ready(alu_out_ready),
+        // Spy on Router->Sink
+        .sink_in_token(sink_in_token),
+        .sink_in_valid(sink_in_valid),
+        .sink_in_ready(sink_in_ready),
+        // Trigger
+        .start_trigger(start_pulse),
+        // UART output
+        .uart_tx(uart_tx),
+        .busy()
     );
 
-    // State machine for dumping sink contents via UART
-    localparam UART_IDLE = 3'd0;
-    localparam UART_WAIT = 3'd1;
-    localparam UART_SEND = 3'd2;
-    localparam UART_NEXT = 3'd3;
-    localparam UART_DONE = 3'd4;
-
-    reg [2:0] uart_state;
-    reg [5:0] byte_idx;  // 0-31 for each token byte
-    reg [`TOKEN_WIDTH-1:0] current_token_reg;
-
-    // Extract byte from token (big-endian)
-    wire [7:0] token_byte = current_token_reg[255 - byte_idx*8 -: 8];
-
-    assign sink_out_ready = (uart_state == UART_NEXT) && sink_out_valid;
-
-    always @(posedge clk or negedge rst_n) begin
-        if (!rst_n) begin
-            uart_state <= UART_IDLE;
-            uart_start <= 1'b0;
-            byte_idx <= 6'd0;
-            current_token_reg <= {`TOKEN_WIDTH{1'b0}};
-        end else begin
-            uart_start <= 1'b0;
-
-            case (uart_state)
-                UART_IDLE: begin
-                    // Wait for sink to have data and ROM to be done
-                    if (rom_done && sink_out_valid) begin
-                        current_token_reg <= sink_out_token;
-                        byte_idx <= 6'd0;
-                        uart_state <= UART_SEND;
-                    end
-                end
-
-                UART_SEND: begin
-                    if (!uart_busy) begin
-                        uart_data <= token_byte;
-                        uart_start <= 1'b1;
-                        uart_state <= UART_WAIT;
-                    end
-                end
-
-                UART_WAIT: begin
-                    if (!uart_busy && !uart_start) begin
-                        if (byte_idx == 6'd31) begin
-                            uart_state <= UART_NEXT;
-                        end else begin
-                            byte_idx <= byte_idx + 1;
-                            uart_state <= UART_SEND;
-                        end
-                    end
-                end
-
-                UART_NEXT: begin
-                    // Move to next token in sink
-                    if (sink_out_valid) begin
-                        current_token_reg <= sink_out_token;
-                        byte_idx <= 6'd0;
-                        uart_state <= UART_SEND;
-                    end else begin
-                        uart_state <= UART_DONE;
-                    end
-                end
-
-                UART_DONE: begin
-                    // Stay done
-                end
-            endcase
-        end
-    end
-
-    // LED status
-    // LED0: Running (ROM injecting)
-    // LED1: ALU has all operands
-    // LED2: Sink has data
-    // LED3: UART transmitting
-    // LED4: Done (all complete)
-    // LED5: Heartbeat
-    reg [23:0] heartbeat;
+    // LED DEBUG (active-low: 0 = ON)
+    reg [26:0] heartbeat = 27'd0;
     always @(posedge clk) heartbeat <= heartbeat + 1;
 
-    assign led[0] = rom_valid;
-    assign led[1] = alu_out_valid;
-    assign led[2] = sink_out_valid;
-    assign led[3] = uart_busy;
-    assign led[4] = (uart_state == UART_DONE);
-    assign led[5] = heartbeat[23];
+    // Debug: Router + ALU states (STICKY - show if EVER happened)
+    assign led[5] = ~heartbeat[26];           // Heartbeat
+    assign led[4] = ~rom_done;                // ROM done?
+    assign led[3] = ~dbg_token_accepted;      // Router EVER accepted a token?
+    assign led[2] = ~dbg_route_to_alu;        // Router EVER routed to ALU?
+    assign led[1] = ~dbg_port0_valid;         // ALU port0 EVER had data?
+    assign led[0] = ~dbg_fire;                // ALU EVER fired?
 
 endmodule
 
-// Simple UART transmitter
+// Simple UART transmitter (8N1)
 module uart_tx #(
     parameter CLK_DIV = 234  // Clock divider for baud rate
 )(
@@ -246,11 +187,11 @@ module uart_tx #(
 );
 
     reg [3:0] bit_idx;
-    reg [8:0] shift_reg;  // Start bit + 8 data bits
+    reg [9:0] shift_reg;  // Stop + 8 data + start = 10 bits
     reg [15:0] clk_cnt;
     reg transmitting;
 
-    assign busy = transmitting || start;
+    assign busy = transmitting;
 
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
@@ -258,24 +199,30 @@ module uart_tx #(
             transmitting <= 1'b0;
             bit_idx <= 4'd0;
             clk_cnt <= 16'd0;
-            shift_reg <= 9'h1FF;
+            shift_reg <= 10'h3FF;
         end else begin
             if (start && !transmitting) begin
+                // Load: {stop=1, data[7:0], start=0}
+                // LSB goes out first, so shift_reg[0] = start bit
                 transmitting <= 1'b1;
-                shift_reg <= {data, 1'b0};  // Data + start bit
+                shift_reg <= {1'b1, data, 1'b0};
                 bit_idx <= 4'd0;
                 clk_cnt <= 16'd0;
-                tx <= 1'b0;  // Start bit
             end else if (transmitting) begin
+                if (clk_cnt == 16'd0) begin
+                    // Output current bit
+                    tx <= shift_reg[0];
+                end
+
                 if (clk_cnt >= CLK_DIV - 1) begin
                     clk_cnt <= 16'd0;
                     if (bit_idx >= 4'd9) begin
-                        // Done - send stop bit and finish
-                        tx <= 1'b1;
+                        // Done after 10 bits
                         transmitting <= 1'b0;
+                        tx <= 1'b1;  // Back to idle
                     end else begin
                         bit_idx <= bit_idx + 1;
-                        tx <= shift_reg[bit_idx];
+                        shift_reg <= {1'b1, shift_reg[9:1]};  // Shift right
                     end
                 end else begin
                     clk_cnt <= clk_cnt + 1;
