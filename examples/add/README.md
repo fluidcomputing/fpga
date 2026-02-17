@@ -1,5 +1,7 @@
 # Example: add (ALU Computation)
 
+**Status: Verified on hardware!**
+
 Demonstrates the FLUID dataflow architecture with a simple computation: **2 + 3 = 5**
 
 ## Dataflow Graph

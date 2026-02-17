@@ -1,5 +1,7 @@
 # Example: io (Interactive Button/LED)
 
+**Status: Verified on hardware!**
+
 Demonstrates interactive I/O with the FLUID dataflow architecture: **Button press → LED display**
 
 ## Dataflow Graph

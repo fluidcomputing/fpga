@@ -4,6 +4,85 @@ Lessons learned and debugging notes from bringing up the FPGA implementation.
 
 ---
 
+## 2025-02-17: Register and Branch PEs
+
+### Goal
+
+Implement `pe_register` and `pe_branch` from emulator spec to enable:
+- State storage for loops and accumulators
+- Conditional routing for control flow
+
+### pe_register: Dual-Mode Protocol
+
+Implemented exactly matching emulator's `register.rs`:
+
+**Mode 1: Single-Token Protocol**
+```verilog
+// READ: flags=0x00, sequence_id=reg_index
+// WRITE: flags=0x01, sequence_id=reg_index, value=data
+```
+
+**Mode 2: 3-Port Protocol**
+```verilog
+// Port 0: Register index
+// Port 1: Data value
+// Port 2: Operation (0=READ, 1=WRITE)
+```
+
+3-port mode has priority (checked first).
+
+### pe_branch: Conditional Routing
+
+Implemented matching emulator's `branch.rs`:
+- Port 0: Condition (0=false, non-zero=true)
+- Port 1: Data to route
+- Routes to `true_dest` or `false_dest` based on condition
+- Preserves data token's type, capability, request_id
+
+### Accumulator Demo
+
+Created `top_accum.v` demonstrating pe_register in action:
+- Button 0: CLEAR (write 0)
+- Button 1: ADD 1
+- Button 2: ADD 2
+- Button 3: ADD 4
+
+Uses state machine for read-modify-write orchestration. LEDs show accumulated value.
+
+### Test Results
+
+```
+TEST=register: 7/7 PASS
+  - Register READ returns 0 initially
+  - WRITE then READ returns written value
+  - Branch routes true path (condition=1)
+  - Branch routes false path (condition=0)
+  - request_id preserved
+
+TEST=accum: 7/7 PASS
+  - ADD 1, ADD 2, ADD 4 work
+  - CLEAR works
+  - Accumulation sequence (1+2+4=7) verified
+```
+
+### Hardware Verification
+
+Flashed to Tang Primer 20K, tested all buttons:
+- CLEAR (S1): Sets LEDs to 000000
+- ADD 1 (S2): Increments correctly
+- ADD 2 (S3): Adds 2 correctly
+- ADD 4 (S4): Adds 4 correctly
+
+UART output confirms read-modify-write sequence working.
+
+### Lessons Learned
+
+1. **Dual-mode protocol** - Single-token is cleaner for orchestration, 3-port for direct ALU feedback
+2. **State machine approach** - Simpler than full dataflow for demo, proves PE functionality
+3. **Matching emulator spec** - Following exact protocol makes emulator/FPGA comparison straightforward
+
+---
+
 ## 2025-02-17: Interactive I/O PEs
 
 ### Goal

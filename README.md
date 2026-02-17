@@ -10,6 +10,7 @@ RTL implementation of the FLUID dataflow architecture for Tang Primer 20K.
 |---------|-------------|----------------|
 | [add](examples/add/) | ALU computation: 2 + 3 = 5 | Token routing, multi-port PEs, computation |
 | [io](examples/io/) | Button → LED interactive | Input/output PEs, debouncing, dataflow sinks |
+| [accum](examples/accum/) | Accumulator with CLEAR/ADD | pe_register, read-modify-write, state storage |
 
 ## Quick Start
 
@@ -23,6 +24,10 @@ openFPGALoader -b tangprimer20k impl/pnr/project.fs
 
 # Build & flash io demo (buttons → LEDs)
 gw_sh build_io.tcl
+openFPGALoader -b tangprimer20k impl/pnr/project.fs
+
+# Build & flash accum demo (CLEAR/ADD buttons)
+gw_sh build_accum.tcl
 openFPGALoader -b tangprimer20k impl/pnr/project.fs
 ```
 
@@ -41,6 +46,15 @@ B:F100/00/02=0000000000000000    <- Button 0 (S1) pressed
 B:F100/00/02=0000000000000001    <- Button 1 (S2) pressed
 B:F100/00/02=0000000000000002    <- Button 2 (S3) pressed
 B:F100/00/02=0000000000000003    <- Button 3 (S4) pressed
+```
+
+**accum demo:** Press S2 (ADD 1), shows read-modify-write:
+```
+B:0000/00/02=0000000000000001    <- Button 1 pressed
+G:4000/00/02=0000000000000000    <- READ register
+R:0000/00/02=0000000000000000    <- Register returns 0
+G:4000/00/02=0000000000000001    <- WRITE 0+1=1
+R:0000/00/02=0000000000000001    <- Register echoes 1
 ```
 
 ## Hardware
@@ -128,10 +142,18 @@ make TEST=add
 
 # Test io demo (buttons/LEDs)
 make TEST=io
+
+# Test register/branch PEs
+make TEST=register
+
+# Test accumulator
+make TEST=accum
 ```
 
 **add tests:** Reset, ROM injection, router, ALU computation, result = 5
 **io tests:** Reset, LED sink receives tokens, button generates tokens, LED shows value
+**register tests:** Register READ/WRITE, Branch true/false routing
+**accum tests:** CLEAR, ADD 1/2/4, accumulation sequence
 
 ## Project Structure
 
@@ -142,7 +164,8 @@ fpga/
 ├── Makefile
 ├── examples/
 │   ├── add/README.md           # ALU demo documentation
-│   └── io/README.md            # I/O demo documentation
+│   ├── io/README.md            # I/O demo documentation
+│   └── accum/README.md         # Accumulator demo documentation
 ├── rtl/
 │   ├── blink.v                 # Toolchain validation
 │   └── fluid/
@@ -152,6 +175,8 @@ fpga/
 │       ├── pe_output_stage.v   # Reusable output packaging
 │       ├── pe_alu_core.v       # Pure combinational ALU
 │       ├── pe_alu.v            # ALU PE (composed)
+│       ├── pe_register.v       # Register PE (dual-mode)
+│       ├── pe_branch.v         # Branch PE (conditional routing)
 │       ├── pe_button.v         # Button input PE
 │       ├── pe_led_sink.v       # LED output PE
 │       ├── pe_uart_io.v        # UART debug/output PE
@@ -161,6 +186,7 @@ fpga/
 │       ├── debug_uart.v        # UART debug monitor
 │       ├── top_add.v           # add demo top-level
 │       ├── top_io.v            # io demo top-level
+│       ├── top_accum.v         # accum demo top-level
 │       └── PE_DEVELOPMENT.md   # Guide for creating new PEs
 ├── constraints/
 │   ├── tang_primer_20k_fluid.cst   # add demo pins
@@ -168,11 +194,14 @@ fpga/
 ├── scripts/
 │   ├── build_add.tcl           # add demo build
 │   ├── build_io.tcl            # io demo build
+│   ├── build_accum.tcl         # accum demo build
 │   └── gowin_build.sh          # Build wrapper
 └── test/
     ├── Makefile
     ├── test_fluid.py           # add demo tests
-    └── test_io.py              # io demo tests
+    ├── test_io.py              # io demo tests
+    ├── test_register.py        # register/branch PE tests
+    └── test_accum.py           # accumulator tests
 ```
 
 ## FLUID Demo: add.json
@@ -259,6 +288,14 @@ Check synthesis register count in reports. Gowin aggressively optimizes constant
 Use `(* syn_keep = 1 *)` attribute to preserve signals.
 
 ## Development Log
+
+### 2025-02-17: pe_register and Accumulator Demo
+
+- Implemented `pe_register` (dual-mode: single-token and 3-port protocols)
+- Implemented `pe_branch` (conditional routing)
+- Created accumulator demo: CLEAR/ADD 1/ADD 2/ADD 4 buttons
+- All simulation tests pass (7/7 register, 7/7 accum)
+- Hardware verified: LEDs show correct accumulated values
 
 ### 2025-02-17: add.json Demo Working
 

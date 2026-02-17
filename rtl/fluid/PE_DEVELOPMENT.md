@@ -302,10 +302,30 @@ A:2000/00/02=...  <- Token to Branch PE (0x2xxx)
 
 ## Examples
 
-| PE | Ports | Fire Policy | Notes |
-|----|-------|-------------|-------|
-| ALU | 3 (A, B, op) | ALL | Output to single dest |
-| Branch | 2 (value, cond) | ALL | Dynamic dest selection |
-| Fork | 1 (input) | ANY | Multiple outputs |
-| Sink | 1 (input) | ANY | No output |
-| Memory | 3 (addr, data, op) | ALL | May need multi-cycle |
+| PE | Ports | Fire Policy | Notes | Status |
+|----|-------|-------------|-------|--------|
+| ALU | 3 (A, B, op) | ALL | Output to single dest | ✓ Implemented |
+| Branch | 2 (cond, data) | ALL | Dynamic dest selection | ✓ Implemented |
+| Register | 1 or 3 | ALL | Dual-mode protocol | ✓ Implemented |
+| Fork | 1 (input) | ANY | Multiple outputs | Planned |
+| Sink | 1 (input) | ANY | No output | ✓ Implemented |
+| Memory | 3 (addr, data, op) | ALL | May need multi-cycle | Planned |
+
+## Implemented PEs
+
+### pe_register (Dual-Mode)
+
+Supports two protocols:
+- **Single-token**: `flags bit 0 = READ/WRITE`, `sequence_id = reg index`
+- **3-port**: port 0 = index, port 1 = data, port 2 = operation
+
+Does NOT use pe_port_collector (custom dual-mode logic).
+
+### pe_branch (Conditional Routing)
+
+- Port 0: Condition (0=false, non-zero=true)
+- Port 1: Data to route
+- Routes to `true_dest` or `false_dest` based on condition
+- Preserves data token's type, capability, request_id
+
+Does NOT use pe_port_collector/pe_output_stage (builds token directly for dynamic dest).
