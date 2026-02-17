@@ -4,6 +4,105 @@ Lessons learned and debugging notes from bringing up the FPGA implementation.
 
 ---
 
+## 2025-02-17: Interactive I/O PEs
+
+### Goal
+
+Replace broken sticky debug registers with proper dataflow I/O:
+- LEDs as a real sink PE (not debug wiring)
+- Buttons as input source PEs
+- Clean separation of debug vs. production output
+
+### The Problem with Sticky Registers
+
+Previous approach used sticky registers to track if signals ever fired:
+```verilog
+// This mysteriously didn't work on hardware
+if (fire_ack) dbg_fire_ever <= 1'b1;
+assign led = ~dbg_fire_ever;
+```
+UART proved execution worked (2+3=5), but LEDs stayed off. Never diagnosed why.
+
+### Solution: Proper Dataflow I/O
+
+Created three new I/O PEs:
+
+| PE | Function | Verified |
+|----|----------|----------|
+| `pe_button` | Debounced buttons → tokens | Yes |
+| `pe_led_sink` | Token value → LED display | Yes |
+| `pe_uart_io` | Switchable debug/output UART | Yes |
+
+### Button PE Details
+
+```verilog
+pe_button #(
+    .NUM_BUTTONS(4),
+    .DEBOUNCE_MS(20),
+    .CLK_FREQ_HZ(27000000)
+) u_button (
+    .buttons_n(btn_n),      // Active-low from hardware
+    .out_token(btn_token),  // Token with button ID as value
+    .out_valid(btn_valid),
+    .out_ready(btn_ready)
+);
+```
+
+Features:
+- 20ms debounce (540,000 cycles at 27MHz)
+- Edge detection (one token per press)
+- Configurable destination PE
+
+### LED Sink PE Details
+
+```verilog
+pe_led_sink #(
+    .PE_ID(16'hF100),
+    .NUM_LEDS(6)
+) u_led_sink (
+    .in_token(token),
+    .in_valid(valid),
+    .in_ready(ready),
+    .led_value(led_value)  // Lower 6 bits of token value
+);
+```
+
+Unlike debug wiring, this is a real dataflow sink:
+- Accepts tokens via valid/ready handshake
+- Latches value until next token
+- No mysterious synthesis issues
+
+### Tang Primer 20K Dock Button Pins
+
+Found via [Sipeed examples](https://github.com/sipeed/TangPrimer-20K-example):
+- S1 = T3 (LVCMOS15)
+- S2 = T2 (LVCMOS15)
+- S3 = D7 (LVCMOS15)
+- S4 = C7 (LVCMOS15)
+
+Important: Buttons use **LVCMOS15**, not LVCMOS33!
+
+### Verification
+
+UART output on button presses:
+```
+B:F100/00/02=0000000000000000   <- Button 0 (S1)
+B:F100/00/02=0000000000000001   <- Button 1 (S2)
+B:F100/00/02=0000000000000002   <- Button 2 (S3)
+B:F100/00/02=0000000000000003   <- Button 3 (S4)
+```
+
+LEDs correctly show button index in binary.
+
+### Lessons Learned
+
+1. **Don't fight synthesis** - If debug signals don't work, use real dataflow instead
+2. **Voltage levels matter** - LVCMOS15 vs LVCMOS33 caused initial failures
+3. **Proper I/O PEs** - Match emulator architecture, don't hack debug wiring
+4. **Test incrementally** - UART debug invaluable for verifying token flow
+
+---
+
 ## 2025-02-17: Modular PE Architecture
 
 ### Goal

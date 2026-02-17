@@ -2,32 +2,45 @@
 
 RTL implementation of the FLUID dataflow architecture for Tang Primer 20K.
 
-**Status: Working!** The `add.json` demo (2 + 3 = 5) runs correctly on hardware.
+**Status: Working!** Multiple demos verified on hardware.
+
+## Examples
+
+| Example | Description | What it proves |
+|---------|-------------|----------------|
+| [add](examples/add/) | ALU computation: 2 + 3 = 5 | Token routing, multi-port PEs, computation |
+| [io](examples/io/) | Button → LED interactive | Input/output PEs, debouncing, dataflow sinks |
 
 ## Quick Start
 
 ```bash
-# On build machine (strix-halo @ 192.168.1.69)
-cd ~/fluid-fpga
+# On build machine with Gowin tools
+cd fpga/scripts
 
-# Build add.json demo
-make demo-add
+# Build & flash add demo (ALU: 2 + 3 = 5)
+gw_sh build_add.tcl
+openFPGALoader -b tangprimer20k impl/pnr/project.fs
 
-# Flash to FPGA
-make flash
-
-# Capture debug output (115200 baud)
-sudo stty -F /dev/ttyUSB1 115200 raw -echo
-sudo timeout 5 cat /dev/ttyUSB1
+# Build & flash io demo (buttons → LEDs)
+gw_sh build_io.tcl
+openFPGALoader -b tangprimer20k impl/pnr/project.fs
 ```
 
-Expected UART output:
+### UART Debug Output (115200 baud)
+
+**add demo:**
 ```
-!:BEEF/00/00=DEADCAFE12345678    <- Start marker
 R:1000/00/02=0000000000000002    <- ROM: operand A = 2
-A:1000/00/02=0000000000000002    <- ALU received operand A
 O:FFFF/00/02=0000000000000005    <- ALU output: 2 + 3 = 5
 S:FFFF/00/02=0000000000000005    <- Sink received result
+```
+
+**io demo:** Press buttons S1-S4 to see:
+```
+B:F100/00/02=0000000000000000    <- Button 0 (S1) pressed
+B:F100/00/02=0000000000000001    <- Button 1 (S2) pressed
+B:F100/00/02=0000000000000002    <- Button 2 (S3) pressed
+B:F100/00/02=0000000000000003    <- Button 3 (S4) pressed
 ```
 
 ## Hardware
@@ -109,40 +122,57 @@ Cocotb-based simulation tests:
 
 ```bash
 cd test
-make          # Run all tests
+
+# Test add demo (ALU computation)
+make TEST=add
+
+# Test io demo (buttons/LEDs)
+make TEST=io
 ```
 
-Tests verify:
-- Reset generation
-- Token ROM injection (3 tokens)
-- Router routing decisions
-- ALU computation (2 + 3 = 5)
-- Result in sink
+**add tests:** Reset, ROM injection, router, ALU computation, result = 5
+**io tests:** Reset, LED sink receives tokens, button generates tokens, LED shows value
 
 ## Project Structure
 
 ```
 fpga/
 ├── README.md
+├── DEVLOG.md                   # Development notes
 ├── Makefile
+├── examples/
+│   ├── add/README.md           # ALU demo documentation
+│   └── io/README.md            # I/O demo documentation
 ├── rtl/
 │   ├── blink.v                 # Toolchain validation
 │   └── fluid/
 │       ├── token_defs.vh       # Token format (256-bit)
+│       ├── pe_interface.vh     # PE interface macros
+│       ├── pe_port_collector.v # Reusable N-port collector
+│       ├── pe_output_stage.v   # Reusable output packaging
+│       ├── pe_alu_core.v       # Pure combinational ALU
+│       ├── pe_alu.v            # ALU PE (composed)
+│       ├── pe_button.v         # Button input PE
+│       ├── pe_led_sink.v       # LED output PE
+│       ├── pe_uart_io.v        # UART debug/output PE
+│       ├── pe_sink.v           # Generic output collector
 │       ├── token_rom.v         # Hardcoded test tokens
 │       ├── router.v            # Token router
-│       ├── pe_alu.v            # ALU processing element
-│       ├── pe_sink.v           # Output collector
 │       ├── debug_uart.v        # UART debug monitor
-│       └── top_add.v           # add.json demo top-level
+│       ├── top_add.v           # add demo top-level
+│       ├── top_io.v            # io demo top-level
+│       └── PE_DEVELOPMENT.md   # Guide for creating new PEs
 ├── constraints/
-│   └── tang_primer_20k_fluid.cst
+│   ├── tang_primer_20k_fluid.cst   # add demo pins
+│   └── tang_primer_20k_io.cst      # io demo pins
 ├── scripts/
-│   ├── build_add.tcl           # Gowin build script
+│   ├── build_add.tcl           # add demo build
+│   ├── build_io.tcl            # io demo build
 │   └── gowin_build.sh          # Build wrapper
 └── test/
     ├── Makefile
-    └── test_fluid.py           # Cocotb tests
+    ├── test_fluid.py           # add demo tests
+    └── test_io.py              # io demo tests
 ```
 
 ## FLUID Demo: add.json
