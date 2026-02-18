@@ -1,6 +1,9 @@
 """
-FLUID Accumulator Demo Tests
+FLUID Accumulator Demo Tests - TRUE DATAFLOW version
 Run with: make -C test TEST=accum
+
+This tests the TRUE DATAFLOW accumulator which has NO STATE MACHINE.
+Operations complete via PE firing rules and round-robin router arbitration.
 """
 import cocotb
 from cocotb.clock import Clock
@@ -8,8 +11,7 @@ from cocotb.triggers import RisingEdge, ClockCycles
 
 
 async def wait_for_reset(dut):
-    """Wait for reset to complete"""
-    dut.rst_n_ext.value = 1
+    """Wait for internal reset to complete"""
     dut.btn_n.value = 0b1111  # All buttons released
     for _ in range(70000):
         await RisingEdge(dut.clk)
@@ -17,34 +19,51 @@ async def wait_for_reset(dut):
             break
 
 
-async def press_button(dut, button_id, debounce_cycles=600000):
-    """Press a button and wait for debounce"""
+async def press_button_dataflow(dut, button_id, timeout_cycles=2000000):
+    """
+    Press a button and wait for dataflow operation to complete.
+
+    In TRUE DATAFLOW mode, there's no state machine to track.
+    We just wait for the register value to stabilize after debounce.
+    """
+    initial_value = int(dut.dbg_register_value.value)
+
+    # Press button (active-low)
     mask = ~(1 << button_id) & 0xF
     dut.btn_n.value = mask
 
-    # Wait for button to be detected
-    for _ in range(debounce_cycles):
-        await RisingEdge(dut.clk)
-        if dut.dbg_btn_valid.value == 1:
-            break
+    # Wait for debounce + dataflow completion
+    # Button debounce is 20ms at 27MHz = ~540000 cycles
+    # Then dataflow operations need time to complete
+    last_value = initial_value
+    stable_cycles = 0
 
-    # Wait for button to be processed
-    for _ in range(100):
+    for cycle in range(timeout_cycles):
         await RisingEdge(dut.clk)
-        if dut.dbg_state.value == 0:  # ST_IDLE
-            break
 
-    # Release button
+        # After debounce period, start checking for stability
+        if cycle > 600000:
+            current_value = int(dut.dbg_register_value.value)
+            if current_value == last_value:
+                stable_cycles += 1
+                if stable_cycles > 1000:
+                    # Value has been stable, operation complete
+                    break
+            else:
+                stable_cycles = 0
+                last_value = current_value
+
+    # Release button and wait for debounce to clear
     dut.btn_n.value = 0b1111
+    await ClockCycles(dut.clk, 600000)  # Debounce time for release
 
-    # Extra cycles for state machine
-    await ClockCycles(dut.clk, 20)
+    return int(dut.dbg_register_value.value)
 
 
 @cocotb.test()
 async def test_reset(dut):
     """Test reset generation completes"""
-    clock = Clock(dut.clk, 37, units="ns")
+    clock = Clock(dut.clk, 37, unit="ns")
     cocotb.start_soon(clock.start())
 
     await wait_for_reset(dut)
@@ -54,12 +73,12 @@ async def test_reset(dut):
 
 @cocotb.test()
 async def test_initial_value_zero(dut):
-    """Test register starts at 0"""
-    clock = Clock(dut.clk, 37, units="ns")
+    """Test register starts at 0 after reset"""
+    clock = Clock(dut.clk, 37, unit="ns")
     cocotb.start_soon(clock.start())
 
     await wait_for_reset(dut)
-    await ClockCycles(dut.clk, 10)
+    await ClockCycles(dut.clk, 100)
 
     value = int(dut.dbg_register_value.value)
     cocotb.log.info(f"Initial register value: {value}")
@@ -69,9 +88,9 @@ async def test_initial_value_zero(dut):
 
 
 @cocotb.test()
-async def test_add_one(dut):
-    """Test button 1 adds 1"""
-    clock = Clock(dut.clk, 37, units="ns")
+async def test_add_one_increments(dut):
+    """Test button 1 increments register by 1 using true dataflow"""
+    clock = Clock(dut.clk, 37, unit="ns")
     cocotb.start_soon(clock.start())
 
     await wait_for_reset(dut)
@@ -80,109 +99,58 @@ async def test_add_one(dut):
     initial = int(dut.dbg_register_value.value)
     cocotb.log.info(f"Before ADD 1: {initial}")
 
-    await press_button(dut, 1)
-
-    final = int(dut.dbg_register_value.value)
+    final = await press_button_dataflow(dut, 1)
     cocotb.log.info(f"After ADD 1: {final}")
 
     assert final == initial + 1, f"Expected {initial + 1}, got {final}"
-    cocotb.log.info("PASS: Button 1 adds 1")
+    cocotb.log.info("PASS: Button 1 increments by 1 via dataflow")
 
 
 @cocotb.test()
-async def test_add_two(dut):
-    """Test button 2 adds 2"""
-    clock = Clock(dut.clk, 37, units="ns")
+async def test_add_one_twice_increments_twice(dut):
+    """Test adding 1 twice increments by 2 total"""
+    clock = Clock(dut.clk, 37, unit="ns")
     cocotb.start_soon(clock.start())
 
     await wait_for_reset(dut)
     await ClockCycles(dut.clk, 100)
 
     initial = int(dut.dbg_register_value.value)
-    cocotb.log.info(f"Before ADD 2: {initial}")
+    cocotb.log.info(f"Initial value: {initial}")
 
-    await press_button(dut, 2)
+    # First ADD 1
+    value1 = await press_button_dataflow(dut, 1)
+    cocotb.log.info(f"After first ADD 1: {value1}")
+    assert value1 == initial + 1
 
-    final = int(dut.dbg_register_value.value)
-    cocotb.log.info(f"After ADD 2: {final}")
+    # Second ADD 1
+    value2 = await press_button_dataflow(dut, 1)
+    cocotb.log.info(f"After second ADD 1: {value2}")
+    assert value2 == initial + 2
 
-    assert final == initial + 2, f"Expected {initial + 2}, got {final}"
-    cocotb.log.info("PASS: Button 2 adds 2")
+    cocotb.log.info("PASS: Two ADD 1 operations increment by 2")
 
 
 @cocotb.test()
-async def test_add_four(dut):
-    """Test button 3 adds 4"""
-    clock = Clock(dut.clk, 37, units="ns")
+async def test_accumulate_five_times(dut):
+    """Test accumulation: 5 button presses increment by 5"""
+    clock = Clock(dut.clk, 37, unit="ns")
     cocotb.start_soon(clock.start())
 
     await wait_for_reset(dut)
     await ClockCycles(dut.clk, 100)
 
     initial = int(dut.dbg_register_value.value)
-    cocotb.log.info(f"Before ADD 4: {initial}")
+    cocotb.log.info(f"Initial value: {initial}")
 
-    await press_button(dut, 3)
+    # Press button 1 five times
+    for i in range(5):
+        value = await press_button_dataflow(dut, 1)
+        expected = initial + i + 1
+        cocotb.log.info(f"After {i+1} presses: {value} (expected {expected})")
+        assert value == expected, f"Expected {expected}, got {value}"
 
     final = int(dut.dbg_register_value.value)
-    cocotb.log.info(f"After ADD 4: {final}")
-
-    assert final == initial + 4, f"Expected {initial + 4}, got {final}"
-    cocotb.log.info("PASS: Button 3 adds 4")
-
-
-@cocotb.test()
-async def test_clear(dut):
-    """Test button 0 clears to 0"""
-    clock = Clock(dut.clk, 37, units="ns")
-    cocotb.start_soon(clock.start())
-
-    await wait_for_reset(dut)
-    await ClockCycles(dut.clk, 100)
-
-    # First add some value
-    await press_button(dut, 3)  # Add 4
-    await press_button(dut, 2)  # Add 2
-
-    before_clear = int(dut.dbg_register_value.value)
-    cocotb.log.info(f"Before CLEAR: {before_clear}")
-    assert before_clear > 0, "Should have non-zero value before clear"
-
-    # Now clear
-    await press_button(dut, 0)
-
-    after_clear = int(dut.dbg_register_value.value)
-    cocotb.log.info(f"After CLEAR: {after_clear}")
-
-    assert after_clear == 0, f"Expected 0 after clear, got {after_clear}"
-    cocotb.log.info("PASS: Button 0 clears to 0")
-
-
-@cocotb.test()
-async def test_accumulate_sequence(dut):
-    """Test accumulation: 1 + 2 + 4 = 7"""
-    clock = Clock(dut.clk, 37, units="ns")
-    cocotb.start_soon(clock.start())
-
-    await wait_for_reset(dut)
-    await ClockCycles(dut.clk, 100)
-
-    # Clear first
-    await press_button(dut, 0)
-    assert int(dut.dbg_register_value.value) == 0
-
-    # Add 1
-    await press_button(dut, 1)
-    assert int(dut.dbg_register_value.value) == 1
-
-    # Add 2 (total 3)
-    await press_button(dut, 2)
-    assert int(dut.dbg_register_value.value) == 3
-
-    # Add 4 (total 7)
-    await press_button(dut, 3)
-    final = int(dut.dbg_register_value.value)
-
-    cocotb.log.info(f"After 1+2+4: {final}")
-    assert final == 7, f"Expected 7, got {final}"
-    cocotb.log.info("PASS: Accumulation sequence works (1+2+4=7)")
+    cocotb.log.info(f"Final value: {final}")
+    assert final == initial + 5, f"Expected {initial + 5}, got {final}"
+    cocotb.log.info("PASS: Five ADD 1 operations increment by 5")

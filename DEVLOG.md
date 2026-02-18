@@ -4,6 +4,102 @@ Lessons learned and debugging notes from bringing up the FPGA implementation.
 
 ---
 
+## 2025-02-18: TRUE DATAFLOW Accumulator
+
+### Goal
+
+Replace state-machine accumulator with pure dataflow - no centralized scheduler.
+Validate that PE firing rules and round-robin routing can coordinate operations.
+
+### Architecture
+
+```
+Button → Fork → Constants → Router → Register/ALU
+                              ↓
+                         Router → ALU → Fork → Flag_set → Router → Register
+                                          ↓
+                                        LED Sink
+```
+
+**No state machine.** Coordination via:
+- PE firing rules (ALU waits for all 3 ports)
+- Round-robin routers (no priority, no serialization)
+- Backpressure propagation (ready signals)
+
+### New PEs Created
+
+| PE | Function |
+|----|----------|
+| `pe_button_single` | Single button with debounce |
+| `pe_fork` | Token duplicator (1→N, up to 4 outputs) |
+| `pe_const` | Triggered constant generator |
+| `pe_flag_set` | Changes token flags (for WRITE mode) |
+| `router_multi` | 8-input, 4-output round-robin router |
+
+### Key Design Decisions
+
+1. **Single-token WRITE mode** instead of 3-port mode for register writes.
+   - 3-port mode requires all tokens to arrive "simultaneously"
+   - With round-robin router, tokens arrive sequentially
+   - `pe_flag_set` converts ALU output to single-token WRITE (flags=0x01)
+
+2. **LED mux as acceptable glue** - Simple 2-to-1 mux for CLEAR vs ADD LED output.
+   Not a "scheduler" - just combines two sources to one sink.
+
+### Test Results
+
+```
+TEST=accum: 5/5 PASS
+  - test_reset: PASS
+  - test_initial_value_zero: PASS
+  - test_add_one_increments: PASS (0→1)
+  - test_add_one_twice_increments_twice: PASS (1→2→3)
+  - test_accumulate_five_times: PASS (3→4→5→6→7→8)
+```
+
+### Hardware Verification
+
+Flashed to Tang Primer 20K, UART shows dataflow:
+```
+A:1000/01/02=0000000000000001  <- ALU port 1: add value
+V:1000/00/02=0000000000000005  <- ALU port 0: register value
+A:1000/00/02=0000000000000005  <- ALU port 2: op
+O:6001/00/02=0000000000000006  <- ALU output: 5+1=6
+R:4000/00/02=0000000000000006  <- Register WRITE
+```
+
+### Known Limitation: Overlapping Button Presses
+
+**Issue:** `pe_port_collector` matches tokens by port number only, not by `seq_id`.
+If two buttons are pressed simultaneously, tokens can interleave:
+
+```
+Button 1: READ_1, val=1, op=ADD
+Button 2: READ_2, val=2, op=ADD
+ALU gets: READ_1, val=2, op=ADD  ← WRONG COMBINATION
+```
+
+**Current behavior:** Works correctly when button presses are human-spaced
+(~20ms debounce + operation time ensures one completes before next starts).
+
+**Solutions for overlap-safety:**
+1. Add `seq_id` matching in `pe_port_collector`
+2. Add join PE that groups tokens by `seq_id` before ALU
+3. Per-operation ALU instances (no sharing)
+
+### Lessons Learned
+
+1. **Debounce affects both press AND release** - Test must wait 600k cycles after
+   releasing button before pressing again, otherwise no rising edge detected.
+
+2. **Round-robin is sufficient** - No priority logic needed. Routers naturally
+   serialize concurrent tokens; PE firing rules ensure correct grouping.
+
+3. **Single-token mode simpler than 3-port** - When tokens arrive via router,
+   3-port collection is tricky. Single-token WRITE avoids the issue.
+
+---
+
 ## 2025-02-17: Register and Branch PEs
 
 ### Goal

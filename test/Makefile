@@ -32,8 +32,20 @@ else ifeq ($(TEST),accum)
     VERILOG_SOURCES = \
         $(PWD)/../rtl/fluid/token_defs.vh \
         $(PWD)/../rtl/fluid/pe_interface.vh \
+        $(PWD)/../rtl/fluid/pe_button_single.v \
+        $(PWD)/../rtl/fluid/pe_fork.v \
+        $(PWD)/../rtl/fluid/pe_const.v \
+        $(PWD)/../rtl/fluid/pe_flag_set.v \
         $(PWD)/../rtl/fluid/pe_register.v \
-        $(PWD)/../rtl/fluid/pe_button.v \
+        $(PWD)/../rtl/fluid/pe_port_collector.v \
+        $(PWD)/../rtl/fluid/pe_output_stage.v \
+        $(PWD)/../rtl/fluid/pe_alu_core.v \
+        $(PWD)/../rtl/fluid/pe_alu.v \
+        $(PWD)/../rtl/fluid/pe_led_sink.v \
+        $(PWD)/../rtl/fluid/debug_uart.v \
+        $(PWD)/../rtl/fluid/pe_uart_io.v \
+        $(PWD)/../rtl/fluid/router_multi.v \
+        $(PWD)/../rtl/fluid/top_accum.v \
         $(PWD)/../rtl/fluid/top_accum_test.v
     TOPLEVEL = top_accum_test
     MODULE = test_accum
