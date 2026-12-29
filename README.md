@@ -11,6 +11,45 @@ RTL implementation of the FLUID dataflow architecture for Tang Primer 20K.
 | [add](examples/add/) | ALU computation: 2 + 3 = 5 | Token routing, multi-port PEs, computation |
 | [io](examples/io/) | Button → LED interactive | Input/output PEs, debouncing, dataflow sinks |
 | [accum](examples/accum/) | Accumulator with CLEAR/ADD | pe_register, read-modify-write, state storage |
+| [reactive](rtl/fluid/reactive/) | **Unit-inspired Reactive FLUID fabric** (`WaitAll`, `ReactiveAlu`, `ReactiveBranch`, `ReactiveMemory`, `pe_capmint`) | Epoch-versioned stale rejection, `INVALIDATE`/`PULL`/`DROP`, speculative store-buffer rollback & commit-on-`PULL`, 256-bit hardware capabilities (zero CPU, zero DSP) |
+
+## Reactive FLUID Fabric (Unit-Inspired)
+
+Inspired by [Unit](https://github.com/samuelmtimbo/unit) ([unit.software](https://unit.software)), [`rtl/fluid/reactive/`](rtl/fluid/reactive/) implements reactive dataflow invariants directly in canonical 256-bit capability-checked FLUID hardware — with **zero CPU** and **zero soft core**:
+
+- **Canonical Core:** Unmodified `router_fluid_256.v` (6×6 lossless 256-bit crossbar), `pe_capmint.v` (`0xB000`, hardware LFSR nonce + per-PID partition table), and `fluid_cap_check.v` enforced on every PE ingress (forged/unauthorized tokens emit `TTYPE_ERROR` with lower 128 bits zeroed).
+- **Reactive PEs:**
+  - `pe_wait_all.v` (`0x7100`) — 2-input atomic join barrier.
+  - `pe_reactive_alu.v` (`0x1000`) — epoch-versioned ALU with `REQUIRE_EPOCH_MATCH`, stale-epoch rejection, unconsumed-output `REACTIVE_INVALIDATE`, and backward `REACTIVE_PULL`.
+  - `pe_reactive_branch.v` (`0x2000`) — reactive branch emitting `REACTIVE_DROP` to retract the untaken path on condition flips.
+  - `pe_reactive_mem_sb.v` (`0x3000`) — 16×64-bit RAM + speculative store buffer that rolls back on `DROP`/`INVALIDATE` and commits only on downstream `PULL`, behind bounds-checked hardware capabilities.
+
+### Simulate, Build & Verify on Silicon
+
+```bash
+# 1. RTL simulation (iverilog + vvp — 12/12 tests)
+./scripts/sim_reactive.sh
+
+# 2. Synthesize & PnR for Tang Primer 20K (strict 27 MHz SDC, 0.000 ns TNS)
+cd scripts
+gw_sh build_reactive.tcl
+
+# 3. Flash Tang Primer 20K & run 12 live silicon tests over UART (115200 8N1)
+openFPGALoader -b tangprimer20k impl/pnr/project.fs
+python3 test_reactive_silicon.py --port /dev/ttyUSB1
+```
+
+### Tang Primer 20K (`GW2A-LV18PG256C8/I7`) Silicon Results
+
+| Metric | Measured Result |
+|--------|-----------------|
+| Logic (`LUT + ALU + SSRAM`) | **5,786 / 20,736 (28%)** (5,198 LUT, 492 ALU, 16 RAM16) |
+| Registers | **4,093 / 16,173 (26%)** (0 latches) |
+| BSRAM (`SDPB`) | **8 / 46 (18%)** |
+| DSPs / CPUs | **0 DSPs, 0 CPUs** |
+| Timing (`clk` @ 27 MHz) | **47.48 MHz Fmax**, **+15.975 ns** Setup WNS / **0.000 ns TNS**, **+0.313 ns** Hold WNS / **0.000 ns TNS** |
+| Total Power | **162.3 mW** (122.8 mW static + 39.5 mW dynamic) |
+| Live Silicon Verification | **12/12 PASS** over UART (forged cap reject, LFSR nonce mint, cross-PID block, `WaitAll -> ReactiveAlu` invalidation & stale reject, `ReactiveBranch -> ReactiveMemory` speculative `0xDEAD` rollback + `0xCAFE` commit-on-`PULL`, read-only cap enforcement) |
 
 ## Quick Start
 
