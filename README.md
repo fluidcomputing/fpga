@@ -12,6 +12,7 @@ RTL implementation of the FLUID dataflow architecture for Tang Primer 20K.
 | [io](examples/io/) | Button → LED interactive | Input/output PEs, debouncing, dataflow sinks |
 | [accum](examples/accum/) | Accumulator with CLEAR/ADD | pe_register, read-modify-write, state storage |
 | [reactive](rtl/fluid/reactive/) | **Unit-inspired Reactive FLUID fabric** (`WaitAll`, `ReactiveAlu`, `ReactiveBranch`, `ReactiveMemory`, `pe_capmint`) | Epoch-versioned stale rejection, `INVALIDATE`/`PULL`/`DROP`, speculative store-buffer rollback & commit-on-`PULL`, 256-bit hardware capabilities (zero CPU, zero DSP) |
+| [smollm2](smollm2/) | **2-Board `SmolLM2-135M` LLM Cluster (`15.00 tok/s` decode / `18.36 tok/s` prefill)** wired from main FLUID PEs (`rtl/fluid/` + `rtl/fluid/tensor/`) + Apache-2.0 `QuickDDR3` | Full 30-layer 135M-parameter LLM dataflow graph across 2× $35 FPGAs over `PMOD0+PMOD1`, unified 2-board capability & abort domain (`13/13` live), autonomous dual-MicroSD boot, `40/40` LSB bit-exact, `0.000 TNS` @ `81 MHz`, zero CPU, zero proprietary IP |
 
 ## Reactive FLUID Fabric (Unit-Inspired)
 

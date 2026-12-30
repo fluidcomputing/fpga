@@ -1,6 +1,7 @@
 # Build outputs
 build/
 scripts/impl/
+smollm2/scripts/impl/
 
 # Gowin project files (generated)
 *.gprj.user
@@ -8,11 +9,18 @@ scripts/impl/
 
 # Simulation outputs
 sim/build/
+smollm2/sim/sim_data/
 test/sim_build/
 test/results.xml
 test/__pycache__/
+smollm2/host/__pycache__/
 *.vcd
 *.fst
+
+# Large downloaded/exported LLM weights (generate locally via export_smollm2_nf4.py)
+smollm2/host/hf_model/
+*.nf4bin
+*.q5bin
 
 # Editor/IDE
 .vscode/
