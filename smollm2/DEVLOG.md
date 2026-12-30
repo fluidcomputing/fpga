@@ -91,3 +91,35 @@ Completed **Milestone 7 (Phase 3)** on **2× Sipeed Tang Primer 20K Dock** (`GW2
 5. **Strict `0.000 TNS` Timing & Routing Closure at `92%` CLS (`81.912 MHz` Fmax, `+0.137 ns` WNS):**
    - Deleted redundant `rem_beats` counter, moved `u_lin1` scale buffer to `SC_USE_BSRAM=1` (`4×32b`), folded 41-bit `p1_sum` directly in `u_attn` Stage M1→M2, severed `qimp_ready` from `u_qdiv_service/resp_valid_0`, added 1-FF `rx_head_v_r` / `div_denom_z_r` / `in0_sel_port_r`, and replaced `set_max_delay` on static `tp_mode_*` registers with hardware-proven `set_multicycle_path -setup 2 / -hold 1`.
    - Staying at `81.0 MHz` (`FREQ_MODE=2`, `LOOKAHEAD=0`) closed `0.000 TNS` effortlessly while saving `8%` link cycles vs `84.375 MHz` (`TOG 12/8` vs `13/9`), hitting exact **`15.00 tok/s`** decode and **`18.36 tok/s`** prefill.
+
+---
+
+## 2026-12-30 — Security, Link Reliability, Boot Integrity, DDR3 & Repo Hardening (Audit Findings #1–#11)
+
+### Summary
+Addressed all **11 findings** from an independent external security/DDR3/link/repo audit of `fluidcomputing/fpga` (`2efc9ae`), verified across **all 5 RTL testbenches** (zero skipped, zero failures), **strict `0.000 TNS` Setup & Hold across all 8 clock domains** (`81.167 MHz` Fmax, `+0.025 ns` WNS, `0` forbidden DSPs, `9,665` CLS, `739.8 mW`), and **live 2-board Tang Primer 20K silicon** (`2×40/40` bit-exact, `2×13/13` live `--verify-caps`, `0` link CRC-16 errors / `0` retransmits).
+
+### Every Audit Finding Resolved & Verified
+1. **#1 (HIGH — Inter-Board Peer Capability Authentication & Nonce Preservation):**
+   - Severed `PE_LINK` ingress from `host_cap_sealed`; hardware-pinned `link_tun_rx_tok_auth[31:16] = host_caller_pid`, added 1-cycle registered `in0_lock_r == 2'b11` lookup through `pe_capmint`'s shared 0-ALU LUT comparator (`lookup_is_link`), enforcing exact `(owner == link_caller_pid, base, bound)` match + strict monotone rights attenuation `((rights & ~tbl_rights) == 0)`.
+   - Preserved full 16-bit `[15:0]` nonce in `pe_link.v` tunnel serialization (`tun_w0_canon`/`rx_tun_w0_canon`).
+   - Verified in `tb_smol_2board` TEST 10: injecting a forged peer wire frame (`PID 2, RWX, [0, 8M)`) while `host_cap_sealed == 1` is blocked with `0x01` and `0` DDR3 commands.
+2. **#2, #3, #4, #9 (HIGH/MEDIUM — Hardened 14-Symbol `PE_LINK 0xC200` Protocol):**
+   - Upgraded `pe_link.v` from 11-symbol CRC-5 to **14 symbols × 7 bits = 98 bits**: `10`-bit link header `{is_ctrl, rx_pause, nak, ack_seq[2:0], tx_seq[2:0], sync}` + `72`-bit `{tag, data}` + **16-bit CRC-16-CCITT** (`poly 0x1021`, init `0xFFFF`, compact 2-bit/cycle time-shared engine).
+   - **Idle-gap resync (#2):** `rx_synced=0` on reset or 2 consecutive CRC errors drops all misaligned symbols until a `>= 36`-cycle idle gap; TX emits `48`-cycle idle gaps every `32` frames and on NAK/RTO/SYNC plus startup `CTRL_SYNC`. Verified in `tb_smol_2board` TEST 11 (mid-frame Board 1 reset auto-resyncs and finishes 100% bit-exact without re-arming Board 0).
+   - **Go-Back-N retransmit (#4):** 3-bit `tx_seq`/`ack_seq` (window `6`) reading directly from `tx_fifo` BSRAM (`0` extra BSRAMs), piggybacked ACKs, immediate NAKs, `2,048`-cycle (`25 µs`) RTO. Verified in `tb_smol_2board` TEST 9 (wire bit-flip caught by CRC-16, auto-retransmitted, 100% bit-exact).
+   - **RX FIFO flow control (#9):** Hysteresis `local_rx_pause` (`192/128` of `255` frames) + atomic `rx_wptr` commit on CRC-16 pass + hard overflow guard.
+3. **#5, #6, #7, #8, #10 (MEDIUM/LOW — Boot, DDR3 Calibration, `tWPRE`, SD & Licensing):**
+   - `sd_ddr_loader.v`: Added bit-serial **SD block CRC-16-CCITT** on every 512-byte sector (`tb_sd_loader` T6), fixed **SDSC (`CCS=0`) byte addressing** (`tb_sd_loader` T7), widened `acmd_retry` to 11 bits (`~1.0 s` SD spec timeout).
+   - `pe_sd_io.v` & `pe_boot.v`: Added 1-bit/cycle **IEEE 802.3 CRC-32** verifying LBA-0 `FLUIDGR1` (`0xDEBB20E3` residue, `tb_smol_boot` T8) and full weight payload (`[80..83]`, written by updated `make_sd_image.py`), removed silent fallback on `!probe_valid` (aborts `0x86`), and never skips LFSR-8 when expected is `0`.
+   - `top_tang20k_smol.v`: Wired `ddr_calib_err` to LEDs (`led[0..1]` off, `led[4]` fault), `u_fabric.calib_done`, UART `0x3F` (`"ERR"`) & `0x07` (`0x87`), latched `model_loaded_ok`, and strictly blocked `0x04` inference on `ddr_calib_err || !model_loaded_ok || tp_mode==0` (`0x0D`/`0x0E`/`0x0B`).
+   - `quickddr3/`: Reverted unused `FREQ_MODE 3/4` to pristine upstream, fixed write DQS preamble `wr_dqs_oen` `4'b0001 -> 4'b0000` (full `1.0 tCK` JEDEC `tWPRE`), corrected `MR1` `RTT_NOM = RZQ/4` comment, added Apache-2.0 Section 4(b) modification notices. Documented boot-only read calibration (#8) and `<= 85 °C` refresh (#10) as known `QuickDDR3` hardware boundaries.
+4. **#11 (LOW — Self-Contained Fail-Hard Simulations):**
+   - Added pure-stdlib [`smollm2/sim/gen_synth_vectors.py`](sim/gen_synth_vectors.py) (zero downloads/dependencies, runs in ~1.5 s) and made [`smollm2/scripts/sim_all.sh`](scripts/sim_all.sh) auto-generate synthetic vectors if `sim_data/` is absent and fail hard (`exit 1`) on any error — **0 skipped testbenches** in any fresh clone.
+
+### Honest Live 2-Board Silicon Benchmark (Post-Hardening, `TOG=12/8`, `81.0 MHz`, `0.000 TNS`)
+- **Autonomous Dual-MicroSD Boot:** Master `30.28 s` / Worker `30.46 s` (`SD_OK`, `graph_valid=1`, `4,473,648` beats, SD block CRC-16 + LBA-0 IEEE CRC-32 + `lfsr8=0x92`).
+- **Live 2-Board Security:** **`13/13 × 2` PASS** (`--verify-caps`).
+- **Golden Parity:** **`40/40 × 2` 100% LSB bit-exact**, **`0` CRC-16 errors / `0` retransmits** (Master TX `13,504f` / RX `12,694f`, Worker TX `12,694f` / RX `13,500f`).
+- **Throughput:** **`17.17 tok/s` prefill** (`2.33 s` hw) / **`14.19 tok/s` decode** (`70.5 ms/tok`, `142.3%` of M6 single-board `9.97 tok/s`; `+3.8 ms/tok` honest reliability overhead vs pre-hardening 11-symbol CRC-5 `15.00 tok/s`).
+- **Resources & Power (`GW2A-18C`):** `17,676 / 20,736` Logic (`86%`: `14,590` LUT, `2,792` ALU, `49` SSRAM), `9,213` FF (`57%`, `0` latches), `9,665 / 10,368` CLS (`94%`), `38/46` BSRAM (`83%`), `20.25/24` DSP (`0` forbidden), `739.8 mW`/board EDA (`0.000 TNS` Setup & Hold, `81.167 MHz` Fmax).

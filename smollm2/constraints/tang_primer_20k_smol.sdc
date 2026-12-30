@@ -41,9 +41,12 @@ set_multicycle_path -hold  1 -from [get_regs {act_cap_rsv* u_fabric/u_capmint/tb
 // Hardware-enforced static 2-board TP mode register (written via UART 0x08 >=280 cyc before use + 4-cyc tp_rst)
 set_multicycle_path -setup 2 -from [get_regs {tp_mode_*}]
 set_multicycle_path -hold  1 -from [get_regs {tp_mode_*}]
-// Hardware-enforced UART byte-rate (>=250 clk_x1 cycles between cap load/mint and inference) on act_cap_rsv/tbl_* -> router grant_sealed_r
-set_multicycle_path -setup 2 -from [get_regs {act_cap_rsv* u_fabric/u_capmint/tbl_*}] -to [get_regs {u_fabric/u_router/grant_sealed_r* u_fabric/u_link/tun_tx_*}]
-set_multicycle_path -hold  1 -from [get_regs {act_cap_rsv* u_fabric/u_capmint/tbl_*}] -to [get_regs {u_fabric/u_router/grant_sealed_r* u_fabric/u_link/tun_tx_*}]
+// Hardware-enforced UART byte-rate (>=250 clk_x1 cycles between cap load/mint and inference) on act_cap_rsv/tbl_* -> router grant_sealed_r / in0_sealed_r
+set_multicycle_path -setup 2 -from [get_regs {act_cap_rsv* u_fabric/u_capmint/tbl_*}] -to [get_regs {u_fabric/u_router/grant_sealed_r* u_fabric/u_link/tun_tx_* u_fabric/in0_sealed_r*}]
+set_multicycle_path -hold  1 -from [get_regs {act_cap_rsv* u_fabric/u_capmint/tbl_*}] -to [get_regs {u_fabric/u_router/grant_sealed_r* u_fabric/u_link/tun_tx_* u_fabric/in0_sealed_r*}]
+// Hardware-enforced >=200-cycle settle of pe_link rx_tun_w0/w1 (words 0..1) before word 3 latches in0_sealed_r!
+set_multicycle_path -setup 2 -from [get_regs {u_fabric/u_link/rx_tun_w0* u_fabric/u_link/rx_tun_w1*}] -to [get_regs {u_fabric/in0_sealed_r*}]
+set_multicycle_path -hold  1 -from [get_regs {u_fabric/u_link/rx_tun_w0* u_fabric/u_link/rx_tun_w1*}] -to [get_regs {u_fabric/in0_sealed_r*}]
 // Hardware-enforced >=5-cycle stability of pe_linear_nf4 h_cap_tail before S_CHECK2 enables u_cap_mat bounds compare (g_chk_b_diff)
 // (EXCLUDES 1-cycle S_WR_EVEN rights/seal check!)
 set_multicycle_path -setup 2 -from [get_regs {u_fabric/u_lin*/h_cap_tail*}] -through [get_pins {u_fabric/u_lin*/u_cap_mat/g_chk_b_diff*/*}] -to [get_regs {u_fabric/u_lin*/mat_cap_*}]

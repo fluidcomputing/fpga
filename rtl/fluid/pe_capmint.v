@@ -56,7 +56,12 @@ module pe_capmint #(
     input  wire [15:0]             ingress_caller_pid,
 
     // Read-only fabric ingress authentication lookup (hardware-only capability table)
+    //   lookup_is_link=0: host ingress (exact owner, base, bound, rights, AND 16-bit hardware nonce)
+    //   lookup_is_link=1: inter-board PE_LINK ingress (hardware-pinned link_caller_pid, exact base/bound,
+    //                     monotone rights attenuation (rights & ~tbl_rights)==0, ignores remote nonce)
     input  wire [`TOKEN_WIDTH-1:0] lookup_tok,
+    input  wire                    lookup_is_link,
+    input  wire [15:0]             link_caller_pid,
     output wire                    lookup_sealed,
 
     output wire dbg_busy,
@@ -87,37 +92,40 @@ module pe_capmint #(
     // 16-bit maximal-period Galois LFSR (65,535 non-zero states -> never 0, 1 LUT4!)
     reg [15:0] lfsr_r;
 
-    // Hardware-only Minted Capability Table (exact tuple + 16-bit hardware nonce match)
-    // Force registers (prevent Gowin from inferring 50 RAM16SDP4 SSRAMs on 2-slot no-reset array!)
-    (* syn_ramstyle = "registers" *) reg        tbl_valid  [0:CAP_SLOTS-1];
-    (* syn_ramstyle = "registers" *) reg [2:0]  tbl_rights [0:CAP_SLOTS-1];
-    (* syn_ramstyle = "registers" *) reg [15:0] tbl_owner  [0:CAP_SLOTS-1];
-    (* syn_ramstyle = "registers" *) reg [23:0] tbl_base   [0:CAP_SLOTS-1];
-    (* syn_ramstyle = "registers" *) reg [23:0] tbl_bound  [0:CAP_SLOTS-1];
-    (* syn_ramstyle = "registers" *) reg [15:0] tbl_nonce  [0:CAP_SLOTS-1];
-    reg [2:0]  wr_ptr;
+    // Hardware-only Minted Capability Table (packed 1D vectors -> pure FFs, 0 RAM16SDP4 SSRAMs!)
+    reg [CAP_SLOTS-1:0]    tbl_valid;
+    reg [CAP_SLOTS*3-1:0]  tbl_rights;
+    reg [CAP_SLOTS*16-1:0] tbl_owner;
+    reg [CAP_SLOTS*24-1:0] tbl_base;
+    reg [CAP_SLOTS*24-1:0] tbl_bound;
+    reg [CAP_SLOTS*16-1:0] tbl_nonce;
+    reg [2:0]              wr_ptr;
 
-    // Combinational lookup for fabric ingress authentication
-    wire [7:0]  lk_tag    = `GET_CAP_TAG(lookup_tok);
-    wire [7:0]  lk_rights = `GET_CAP_RIGHTS(lookup_tok);
-    wire [15:0] lk_owner  = `GET_OWNER_PID(lookup_tok);
-    wire [31:0] lk_base   = `GET_CAP_BASE(lookup_tok);
-    wire [31:0] lk_bound  = `GET_CAP_BOUND(lookup_tok);
-    wire [15:0] lk_nonce  = lookup_tok[15:0];
-    wire        lk_hi_nz  = (|lk_base[31:24]) || (|lk_bound[31:24]);
+    // Combinational lookup for fabric ingress authentication (shared 0-ALU LUT XOR-OR match!)
+    wire [7:0]  lk_tag       = `GET_CAP_TAG(lookup_tok);
+    wire [7:0]  lk_rights    = `GET_CAP_RIGHTS(lookup_tok);
+    wire [15:0] lk_owner     = `GET_OWNER_PID(lookup_tok);
+    wire [31:0] lk_base      = `GET_CAP_BASE(lookup_tok);
+    wire [31:0] lk_bound     = `GET_CAP_BOUND(lookup_tok);
+    wire [15:0] lk_nonce     = lookup_tok[15:0];
+    wire        lk_hi_nz     = (|lk_base[31:24]) || (|lk_bound[31:24]);
+    wire [15:0] lk_exp_owner = lookup_is_link ? link_caller_pid : lk_owner;
+    wire        lk_meta_ok   = !lk_hi_nz && (lk_tag == 8'h01) && (lk_rights[7:3] == 5'd0) &&
+                               (!lookup_is_link || ((link_caller_pid != 16'd0) && (lk_owner == link_caller_pid) && (lk_rights[2:0] != 3'd0)));
 
-    // Parallel LUT XOR-OR match (zero ALU carry chain!)
     reg [CAP_SLOTS-1:0] lk_hit;
     integer s;
     reg [79:0] lk_diff;
+    reg        lk_rights_ok;
     always @(*) begin
         for (s = 0; s < CAP_SLOTS; s = s + 1) begin
-            lk_diff = {tbl_owner[s] ^ lk_owner, tbl_base[s] ^ lk_base[23:0],
-                       tbl_bound[s] ^ lk_bound[23:0], tbl_nonce[s] ^ lk_nonce};
-            lk_hit[s] = tbl_valid[s] && !lk_hi_nz &&
-                        (lk_tag        == 8'h01) &&
-                        (lk_rights     == {5'd0, tbl_rights[s]}) &&
-                        !(|lk_diff);
+            lk_diff = {tbl_owner[s*16 +: 16] ^ lk_exp_owner,
+                       tbl_base[s*24  +: 24] ^ lk_base[23:0],
+                       tbl_bound[s*24 +: 24] ^ lk_bound[23:0],
+                       lookup_is_link ? 16'd0 : (tbl_nonce[s*16 +: 16] ^ lk_nonce)};
+            lk_rights_ok = lookup_is_link ? ((lk_rights[2:0] & ~tbl_rights[s*3 +: 3]) == 3'd0)
+                                          : (lk_rights[2:0] == tbl_rights[s*3 +: 3]);
+            lk_hit[s] = tbl_valid[s] && lk_meta_ok && lk_rights_ok && !(|lk_diff);
         end
     end
     assign lookup_sealed = (lk_hit != {CAP_SLOTS{1'b0}});
@@ -186,16 +194,25 @@ module pe_capmint #(
     // Split CE across lo/hi halves (<64 FF loads each -> frees PRIMARY clock tbl_bound_209!)
     (* syn_keep = 1 *) wire tbl_we_a = chk_pend && mint_ok_r;
     (* syn_keep = 1 *) wire tbl_we_b = chk_pend && mint_ok_r;
+    integer w;
     always @(posedge clk) begin
         if (tbl_we_a) begin
-            tbl_rights[wr_ptr] <= reg_rights;
-            tbl_owner[wr_ptr]  <= reg_caller_pid;
-            tbl_base[wr_ptr]   <= reg_base;
+            for (w = 0; w < CAP_SLOTS; w = w + 1) begin
+                if (wr_ptr == w[2:0]) begin
+                    tbl_rights[w*3  +:  3] <= reg_rights;
+                    tbl_owner[w*16  +: 16] <= reg_caller_pid;
+                    tbl_base[w*24   +: 24] <= reg_base;
+                end
+            end
         end
         if (tbl_we_b) begin
-            tbl_bound[wr_ptr]  <= reg_bound;
-            tbl_nonce[wr_ptr]  <= lfsr_r;
-            reg_nonce          <= lfsr_r;
+            for (w = 0; w < CAP_SLOTS; w = w + 1) begin
+                if (wr_ptr == w[2:0]) begin
+                    tbl_bound[w*24  +: 24] <= reg_bound;
+                    tbl_nonce[w*16  +: 16] <= lfsr_r;
+                end
+            end
+            reg_nonce <= lfsr_r;
         end
         if (in_valid && in_ready) begin
             if (in_port == 8'd0) begin

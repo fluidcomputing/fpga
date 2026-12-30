@@ -326,7 +326,7 @@ module top_tang20k_smol #(
     ) u_fabric (
         .clk              (ddr_clk),
         .rst              (ddr_rst),
-        .calib_done       (init_calib_complete),
+        .calib_done       (init_calib_complete && !ddr_calib_err),
         .host_caller_pid  (16'd1),
         .host_in_token    (fab_in_token),
         .host_in_valid    (fab_in_valid),
@@ -413,7 +413,9 @@ module top_tang20k_smol #(
 
     reg [3:0]  st;
     reg        any_cap_err;
+    reg        model_loaded_ok;
     reg [7:0]  req_seq_id;
+    wire       calib_ok = init_calib_complete && !ddr_calib_err;
 
     reg [2:0]  tx_mode;
     reg [1:0]  tx_ctrl_kind; // 2'd0='C'(0x43), 2'd1='M'(0x4D), 2'd2=0xEE + fab_out_val_r[7:0]
@@ -442,9 +444,9 @@ module top_tang20k_smol #(
             5'd14: banner_byte = "M";
             5'd15: banner_byte = "]";
             5'd16: banner_byte = " ";
-            5'd17: banner_byte = "O";
-            5'd18: banner_byte = "K";
-            5'd19: banner_byte = "!";
+            5'd17: banner_byte = ddr_calib_err ? "E" : "O";
+            5'd18: banner_byte = ddr_calib_err ? "R" : "K";
+            5'd19: banner_byte = ddr_calib_err ? "R" : "!";
             5'd20: banner_byte = 8'h0D;
             default: banner_byte = 8'h0A;
         endcase
@@ -506,7 +508,8 @@ module top_tang20k_smol #(
     wire        sd_is_q      = (tx_mode == TX_SD_Q);
     wire        tx_is_telem  = (tx_mode == TX_TELEM);
     wire        tx_is_infer  = (tx_mode == TX_INFER);
-    wire [7:0]  sd_rep_st    = sd_is_q ? boot_status : (fab_out_is_err_r ? fab_out_val_r[7:0] : 8'd0);
+    wire [7:0]  sd_rep_st    = ddr_calib_err ? 8'h87 :
+                               sd_is_q       ? boot_status : (fab_out_is_err_r ? fab_out_val_r[7:0] : 8'd0);
     wire [7:0]  sd_rep_lfsr  = sd_is_q ? boot_lfsr8  : (fab_out_is_err_r ? 8'd0 : fab_out_val_r[47:40]);
     wire [22:0] sd_rep_beats = sd_is_q ? boot_beats  : (fab_out_is_err_r ? 23'd0 : fab_out_val_r[22:0]);
     wire [31:0] sd_word0     = {boot_n_edges, sd_rep_lfsr, 6'd0, boot_graph_valid, boot_card_sdhc, sd_rep_st};
@@ -564,10 +567,11 @@ module top_tang20k_smol #(
     // so track fab_busy_r rising-edge & active window to capture exact Worker DDR3 beats and Link frames!
     reg  fab_busy_r, fab_busy_d;
     reg  fab_ddr_beat_r, fab_link_tx_r, fab_link_rx_r;
-    wire inf_start_w = (st == ST_RX_INFER)  && rx_valid && (hdr_idx == 4'd2) && (tp_mode != 2'd0);
-    wire sd_start_w  = (st == ST_RX_SD_CMD) && rx_valid && (hdr_idx == 4'd3) && !(sd_lba_special && !sd_cmd_lba[0]);
-    wire wkr_start_w = (tp_mode == 2'd2) && !boot_active && fab_busy_r && !fab_busy_d;
-    wire prof_run_w  = (st == ST_INFER_WAIT) || ((tp_mode == 2'd2) && !boot_active && fab_busy_r);
+    wire infer_blocked = ddr_calib_err || !model_loaded_ok || (tp_mode == 2'd0);
+    wire inf_start_w   = (st == ST_RX_INFER)  && rx_valid && (hdr_idx == 4'd2) && !infer_blocked;
+    wire sd_start_w    = (st == ST_RX_SD_CMD) && rx_valid && (hdr_idx == 4'd3) && !(sd_lba_special && !sd_cmd_lba[0]);
+    wire wkr_start_w   = (tp_mode == 2'd2) && !boot_active && fab_busy_r && !fab_busy_d;
+    wire prof_run_w    = (st == ST_INFER_WAIT) || ((tp_mode == 2'd2) && !boot_active && fab_busy_r);
     always @(posedge ddr_clk) begin
         fab_busy_r     <= fab_busy;
         fab_busy_d     <= fab_busy_r;
@@ -575,7 +579,7 @@ module top_tang20k_smol #(
         fab_link_tx_r  <= fab_link_tx_f;
         fab_link_rx_r  <= fab_link_rx_f;
         if (st == ST_WAIT_CALIB || inf_start_w || sd_start_w || wkr_start_w ||
-            ((st == ST_RX_INFER) && rx_valid && (hdr_idx == 4'd2) && (tp_mode == 2'd0))) begin
+            ((st == ST_RX_INFER) && rx_valid && (hdr_idx == 4'd2) && infer_blocked)) begin
             infer_cyc <= 28'd0;
         end else if (prof_run_w) begin
             infer_cyc <= infer_cyc + 28'd1;
@@ -666,10 +670,10 @@ module top_tang20k_smol #(
             ST_RX_INFER: begin
                 if (rx_valid) begin
                     if (hdr_idx == 4'd2) begin
-                        if (tp_mode == 2'd0) begin
+                        if (infer_blocked) begin
                             tx_mode        <= TX_INFER;
                             tx_infer_err_r <= 1'b1;
-                            tx_infer_st_r  <= 8'h0E;
+                            tx_infer_st_r  <= ddr_calib_err ? 8'h0D : (!model_loaded_ok ? 8'h0E : 8'h0B);
                             tx_idx         <= 6'd0;
                             tx_len         <= 6'd11;
                         end else begin
@@ -753,6 +757,7 @@ module top_tang20k_smol #(
         if (ddr_rst) begin
             st               <= ST_WAIT_CALIB;
             any_cap_err      <= 1'b0;
+            model_loaded_ok  <= 1'b0;
             req_seq_id       <= 8'd1;
             tx_start         <= 1'b0;
             fab_in_valid     <= 1'b0;
@@ -762,6 +767,12 @@ module top_tang20k_smol #(
             tx_start <= 1'b0;
             tp_rst   <= 1'b0;
             if (fab_in_valid && fab_in_ready) fab_in_valid <= 1'b0;
+
+            // Strict model integrity gate: inference (0x04) is blocked until DDR3 calib AND SD model verify pass!
+            if (ddr_calib_err || boot_active)
+                model_loaded_ok <= 1'b0;
+            else if (boot_done)
+                model_loaded_ok <= (boot_status == 8'd0) && boot_graph_valid && calib_ok;
 
             case (st)
                 ST_WAIT_CALIB: begin
@@ -830,7 +841,7 @@ module top_tang20k_smol #(
                 // ---- 0x04: Run 1 Full 30-Layer SmolLM2-135M Token Inference ----
                 ST_RX_INFER: begin
                     if (rx_valid && (hdr_idx == 4'd2)) begin
-                        if (tp_mode == 2'd0) begin
+                        if (infer_blocked) begin
                             st <= ST_TX_RESP;
                         end else begin
                             fab_in_valid <= 1'b1;
@@ -895,12 +906,12 @@ module top_tang20k_smol #(
         end
     end
 
-    // Active-low Tang Primer 20K LEDs
-    assign led[0] = !init_calib_complete;
-    assign led[1] = !init_calib_complete;
+    // Active-low Tang Primer 20K LEDs (LED0/LED1 off & LED4 fault on ddr_calib_err!)
+    assign led[0] = !calib_ok;
+    assign led[1] = !calib_ok;
     assign led[2] = !fab_busy;
     assign led[3] = !(fab_qkv_par | fab_gu_par);
-    assign led[4] = !(fab_cap_err | any_cap_err);
+    assign led[4] = !(fab_cap_err | any_cap_err | ddr_calib_err);
     assign led[5] = !hb_cnt[25];
 
 endmodule

@@ -70,6 +70,7 @@ set_option -include_path ../rtl
 set_option -rw_check_on_ram 0
 set_option -place_option 2
 set_option -route_option 0
+set_option -route_maxfan 30
 
 run all
 

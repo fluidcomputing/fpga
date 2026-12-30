@@ -8,22 +8,24 @@ A full **30-layer, 135M-parameter LLM (`HuggingFaceTB/SmolLM2-135M-Instruct`, `N
 
 ---
 
-## Live 2-Board Silicon Results (Milestone 7 Phase 3)
+## Live 2-Board Silicon Results (Hardened Security & Link Release)
 
-| Metric | Single-Board Peak (M6) | First 2-Board `PMOD0` (`DDR3MI`) | **2-Board `PMOD0+PMOD1` (`QuickDDR3`)** |
+| Metric | Single-Board Peak (M6) | M7 Phase 3 (`CRC-5`, `2efc9ae`) | **Hardened Release (`CRC-16` + Go-Back-N + Full Audit)** |
 | :--- | ---: | ---: | ---: |
-| **Decode (`39` tok, `pos=40..78`)** | `9.97 tok/s` (`100.3 ms`) | `7.86 tok/s` (`127.3 ms`) | **`15.00 tok/s` (`66.7 ms/tok` — `150.5%` of M6)** |
-| **Prefill (`40` tok)** | `12.70 tok/s` (`3.15 s`) | `9.42 tok/s` (`4.25 s`) | **`18.36 tok/s` (`2.18 s`; `pos=0` `19.33 tok/s`)** |
-| **Golden Bit-Exactness** | `2×40/40` | `5×40/40` | **`2×40/40` (`80/80`) 100% LSB-exact** |
-| **Live Hardware Security (`--verify-caps`)** | `13/13` (1-board) | `13/13` | **`2×13/13` PASS in live 2-board TP** |
-| **Clock / Static Timing** | `84.375 MHz` / `0.000 TNS` | `75.938 MHz` / `0.000 TNS` | **`81.000 MHz` (`81.912 MHz` Fmax, `0.000 TNS` all 8 clocks)** |
-| **Per-Board Resources (`GW2A-18C`)** | `84%` LUT / `95%` CLS / `42` BSRAM | `83%` LUT / `95%` CLS / `38` BSRAM | **`83%` (`17,090`) / `55%` FF / `92%` CLS / `38/46` BSRAM** |
-| **DSPs (`0` forbidden Gowin DSPs)** | `21/24` (`0` forb.) | `17/24` (`0` forb.) | **`20.25/24` (`27×M9, 15×M18, 3×M36`; `0` forb.)** |
-| **EDA Core Power / Board (`Tj`)** | `903.8 mW` (`53.9 °C`) | `774.7 mW` | **`738.8 mW` (`48.7 °C`; `1.48 W` cluster, `10.15 tok/s/W`)** |
-| **External DDR3 Traffic (`pos=78`)** | `~71.5 MB/tok` | `86.12 MB/tok` (Dec 28) | **`72.63 MB/tok` (`37.96 MB` Master + `34.67 MB` Worker)** |
-| **Ribbon Link Traffic (`PMOD0+PMOD1`)** | — | `213.9 KB/tok` | **`235.8 KB/tok` (`121.5 KB` TX + `114.2 KB` RX, `0` CRC-5 err)** |
-| **Canonical 256-Bit Hops / Token** | `~276K` | `~493K` | **`~445.6K` (`231.5K` Master + `214.1K` Worker)** |
-| **Autonomous Dual-MicroSD Boot** | `29.07 s` (`lfsr8=0x92`) | `32.30 s` (`lfsr8=0x92`) | **`30.28 s / 30.46 s` (`4,473,648` beats, `lfsr8=0x92`)** |
+| **Decode (`39` tok, `pos=40..78`)** | `9.97 tok/s` (`100.3 ms`) | `15.00 tok/s` (`66.7 ms/tok`) | **`14.19 tok/s` (`70.5 ms/tok` — `142.3%` of M6)** |
+| **Prefill (`40` tok)** | `12.70 tok/s` (`3.15 s`) | `18.36 tok/s` (`2.18 s`) | **`17.17 tok/s` (`2.33 s` hw)** |
+| **Golden Bit-Exactness** | `2×40/40` | `2×40/40` | **`2×40/40` (`80/80`) 100% LSB-exact** |
+| **Live Hardware Security (`--verify-caps`)** | `13/13` (1-board) | `2×13/13` | **`2×13/13` PASS in live 2-board TP + peer PID/cap check** |
+| **Clock / Static Timing** | `84.375 MHz` / `0.000 TNS` | `81.000 MHz` (`81.912` Fmax) | **`81.000 MHz` (`81.167 MHz` Fmax, `0.000 TNS` all 8 clocks)** |
+| **Per-Board Resources (`GW2A-18C`)** | `84%` LUT / `95%` CLS / `42` BSRAM | `83%` (`17,090`) / `55%` FF / `92%` CLS | **`86%` (`17,676`) / `57%` FF (`9,213`) / `94%` CLS (`9,665`) / `38/46` BSRAM** |
+| **DSPs (`0` forbidden Gowin DSPs)** | `21/24` (`0` forb.) | `20.25/24` (`0` forb.) | **`20.25/24` (`27×M9, 15×M18, 3×M36`; `0` forb.)** |
+| **EDA Core Power / Board** | `903.8 mW` (`53.9 °C`) | `738.8 mW` (`48.7 °C`) | **`739.8 mW` (`1.48 W` cluster, `9.59 tok/s/W`)** |
+| **External DDR3 Traffic (`pos=78`)** | `~71.5 MB/tok` | `72.63 MB/tok` | **`72.63 MB/tok` (`37.96 MB` Master + `34.67 MB` Worker)** |
+| **Ribbon Link Traffic (`PMOD0+PMOD1`)** | — | `235.8 KB/tok` (`11` sym/f) | **`235.8 KB` payload / `320.9 KB` wire (`14` sym/f, CRC-16, `0` err/retx)** |
+| **Canonical 256-Bit Hops / Token** | `~276K` | `~445.6K` | **`~445.8K` (`231.6K` Master + `214.2K` Worker)** |
+| **Autonomous Dual-MicroSD Boot** | `29.07 s` (`lfsr8=0x92`) | `30.28 s / 30.46 s` | **`30.28 s / 30.46 s` (SD CRC-16 + LBA-0 IEEE CRC-32 + `lfsr8=0x92`)** |
+
+> **Honest Throughput Note:** Upgrading `PE_LINK` from 11-symbol CRC-5 to a hardened **14-symbol reliable framing protocol** (10-bit sequence/ACK/NAK/pause header + 16-bit CRC-16-CCITT + periodic 48-cycle idle resync gaps) adds `+3.8 ms/tok` (`15.00 → 14.19 tok/s` decode, `18.36 → 17.17 tok/s` prefill) at `TOG=12/8`, in exchange for full link-layer error detection, automatic Go-Back-N retransmit, mid-frame reset recovery, RX FIFO flow control, and hardware-enforced peer capability verification.
 
 ---
 
@@ -34,14 +36,19 @@ All PEs are generic canonical 256-bit FLUID modules in [`../rtl/fluid/`](../rtl/
 - **Canonical FLUID Core ([`../rtl/fluid/`](../rtl/fluid/)):**
   - `token_defs.vh`, `pe_interface.vh`, `fluid_cap_defs.vh` — exact 256-bit token wire format (`dest`, `port`, `ttype`, `req_id`, `flags`, `seq_id`, `value[63:0]`, `cap_tail[127:0]`).
   - `router_fluid_256.v` — lossless 256-bit crossbar with tagged `TTYPE_ERROR` flush.
-  - `pe_capmint.v` (`0xB000`) + `fluid_cap_check.v` — hardware capability root-of-trust with 16-bit LFSR nonce & per-PE bounds/rights/PID enforcement.
+  - `pe_capmint.v` (`0xB000`) + `fluid_cap_check.v` — hardware capability root-of-trust with 16-bit LFSR nonce (non-cryptographic) & per-PE bounds/rights/PID enforcement; independently authenticates both local host ingress (exact tuple + nonce) and inter-board `PE_LINK` ingress (hardware-pinned `link_caller_pid`, exact `(owner, base, bound)` match, monotone rights attenuation).
   - `pe_fork.v` (unmodified) wrapped by `pe_fork_cap.v` (`0x6000`, `0x6001`) — capability-checked fan-out.
 - **System / Storage / Inter-Board I/O PEs ([`../rtl/fluid/`](../rtl/fluid/)):**
-  - `pe_boot.v` (`0xA000`) — autonomous post-calibration boot PE (`FLUIDGR1` descriptor → `CapMint` → `PE_SD_IO`).
-  - `pe_sd_io.v` (`0xC100`) + `sd_ddr_loader.v` — capability-enforced MicroSD SPI weight loader with GF(2⁸) LFSR-8 integrity check (`0x92`).
-  - `pe_link.v` (`0xC200`) — full-duplex 7-bit + toggle + USB CRC-5 inter-board link PE over `PMOD0 + PMOD1`, carrying full 256-bit router-to-router FLUID tokens (`0xFC..0xFF`) for control, capabilities, and synchronized aborts plus capability-bound bulk activation streams (`0x00..0xFB`).
+  - `pe_boot.v` (`0xA000`) — autonomous post-calibration boot PE (`FLUIDGR1` descriptor → `CapMint` → `PE_SD_IO`); aborts cleanly if `FLUIDGR1` header or checksum verification fails.
+  - `pe_sd_io.v` (`0xC100`) + `sd_ddr_loader.v` — capability-enforced MicroSD SPI loader (SDHC/SDXC block addressing + SDSC byte addressing, `1.0 s` ACMD41 timeout) verifying bit-serial **SD block CRC-16-CCITT** on every 512-byte sector, **IEEE CRC-32** on LBA-0 `FLUIDGR1` (`0xDEBB20E3` residue) and full payload (`[80..83]`), `FLSMOLN4` magic, and GF(2⁸) LFSR-8 (`0x92`). Inference (`0x04`) is strictly hardware-gated until both DDR3 calibration (`!ddr_calib_err`) and verified model boot (`model_loaded_ok`) succeed.
+  - `pe_link.v` (`0xC200`) — full-duplex 7-bit + toggle inter-board link PE over `PMOD0 + PMOD1` with **14-symbol × 7-bit = 98-bit frames** (`10b` `{is_ctrl, rx_pause, nak, ack_seq[2:0], tx_seq[2:0], sync}` + `72b` `{tag, data}` + **`16b` CRC-16-CCITT**), idle-gap frame resync (`rx_synced` recovers automatically after mid-frame peer reset), 3-bit Go-Back-N retransmit (window `6`, piggybacked ACKs, NAK, `25 µs` RTO), hysteresis RX FIFO pause (`192/128`), and full 256-bit router-to-router FLUID token tunnel (`0xFC..0xFF`, preserving `[15:0]` nonce) plus capability-bound bulk activation streams (`0x00..0xFB`).
 - **Tensor Dataflow PEs ([`../rtl/fluid/tensor/`](../rtl/fluid/tensor/)):**
   - `pe_embed.v` (`0xD000`), `pe_rmsnorm.v` (`0xD100`), `pe_linear_nf4.v` (`0xD200` 16-MAC + `0xD201` 8-MAC with double-buffered `85`-beat DDR3 prefetch), `pe_attn_gqa.v` (`0xD300`, 2:1 head-split + 3× GQA KV-tile reuse + 2-wide `V_MAC`), `pe_vec_add.v` (`0xD400`), `pe_rope.v` (`0xD600`), `pe_swiglu.v` (`0xD700`), plus shared services (`ddr3_bridge.v`, `tensor_mul_service.v`, `tensor_qdiv_service.v`).
+
+### Known Hardware Boundaries (`QuickDDR3`)
+- **Write DQS Preamble (`tWPRE`):** Fixed locally in [`quickddr3/ddr3_ctrl_core.v`](quickddr3/ddr3_ctrl_core.v) (`wr_dqs_oen 4'b0001 -> 4'b0000`, full `1.0 tCK >= 0.9 tCK` JEDEC preamble, noted per Apache-2.0 §4(b) for upstream reporting to `nand2mario/quickddr3`).
+- **Boot-Only Read Calibration:** `QuickDDR3` calibrates per-lane read IDELAY taps once at power-on/reset and does not perform periodic VT re-tracking during runtime.
+- **Commercial Temperature Refresh (`<= 85 °C`):** `QuickDDR3` issues standard `7.8 µs` `tREFI` refresh; extended `> 85 °C` `2×` refresh (`3.9 µs`) is not implemented.
 
 ---
 
@@ -51,10 +58,10 @@ Connect **Board A (Master)** and **Board B (Worker)** 1-to-1 straight through wi
 
 | Header | Signal Direction | Tang Primer 20K Pins | Role |
 | :--- | :--- | :--- | :--- |
-| **`PMOD0`** | Master → Worker (`[3:0]`) | `T6` (toggle), `T7, T8, T9` (`data[2:0]`) | Self-clocked `148 ns/sym` (`TOG=12`, `DRIVE=8`) |
-| **`PMOD0`** | Worker → Master (`[7:4]`) | `P6` (toggle), `R8, P8, P9` (`data[2:0]`) | Self-clocked `99 ns/sym` (`TOG=8`, `DRIVE=8`) |
-| **`PMOD1`** | Master → Worker (`[3:0]`) | `T11, P11, R11, T12` (`data[6:3]`) | Upper 4 data bits (`7` data bits/sym + USB CRC-5) |
-| **`PMOD1`** | Worker → Master (`[7:4]`) | `N7, N6, A11, E10` (`data[6:3]`) | Upper 4 data bits (`7` data bits/sym + USB CRC-5) |
+| **`PMOD0`** | Master → Worker (`[3:0]`) | `T6` (toggle), `T7, T8, T9` (`data[2:0]`) | Self-clocked `148 ns/sym` (`TOG=12`, `DRIVE=8`, `HYSTERESIS=HIGH`) |
+| **`PMOD0`** | Worker → Master (`[7:4]`) | `P9` (toggle), `R8, P8, P6` (`data[2:0]`) | Self-clocked `99 ns/sym` (`TOG=8`, `DRIVE=8`, `HYSTERESIS=HIGH`) |
+| **`PMOD1`** | Master → Worker (`[3:0]`) | `T11, T12, M14, J14` (`data[6:3]`) | Upper 4 data bits (`7` data bits/sym, `14` sym/f + CRC-16) |
+| **`PMOD1`** | Worker → Master (`[7:4]`) | `P11, R11, M15, J16` (`data[6:3]`) | Upper 4 data bits (`7` data bits/sym, `14` sym/f + CRC-16) |
 
 Both boards flash the **exact same single bitstream** and boot the **exact same MicroSD image** (`FLUIDGR1` + `FLSMOLN4`). Runtime rank (`Master` vs `Worker`) is configured automatically over UART by [`host/tang_smol_chat.py`](host/tang_smol_chat.py).
 
@@ -62,10 +69,14 @@ Both boards flash the **exact same single bitstream** and boot the **exact same 
 
 ## Quick Start: Simulate, Build, Boot & Verify
 
-### 1. RTL Simulation (`iverilog` + `vvp`)
+### 1. Self-Contained RTL Simulation (`iverilog` + `vvp`, Zero Downloads)
 ```bash
-# Runs tb_sd_loader + tb_smol_boot immediately (and tb_smol_canonical + tb_smol_2board once sim_data is exported)
+# Runs ALL 4 smollm2 testbenches (auto-generates deterministic synthetic NF4 vectors via pure Python 3 stdlib
+# if real SmolLM2 sim_data is absent; fails hard on any error and never skips a testbench)
 ./smollm2/scripts/sim_all.sh
+
+# Also run the core reactive FLUID testbench:
+./scripts/sim_reactive.sh
 ```
 
 ### 2. Synthesize & PnR Bitstream (Gowin EDA)

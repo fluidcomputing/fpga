@@ -16,7 +16,8 @@
 
 module sd_ddr_loader #(
     parameter integer INIT_HALF_DIV = 128, // 77.625 MHz / 256 = 303.2 kHz (100..400 kHz spec)
-    parameter integer FAST_HALF_DIV = 2    // 77.625 MHz / 4   = 19.406 MHz (<= 25 MHz SPI spec)
+    parameter integer FAST_HALF_DIV = 2,   // 77.625 MHz / 4   = 19.406 MHz (<= 25 MHz SPI spec)
+    parameter integer CHECK_CRC16   = 1    // Verify SD block 16-bit CCITT CRC on every 512-byte sector
 )(
     input  wire        clk,
     input  wire        rst,
@@ -161,9 +162,12 @@ module sd_ddr_loader #(
     reg        ocr_ccs;
     reg        stop_lat;
     reg [17:0] cnt;        // Shared counter (no async reset! 18b = 262,143 bytes @ 20.25 MHz = 103.5ms > SD T_NAC=100ms!)
-    reg [9:0]  acmd_retry; // ACMD41 retry counter (no async reset!)
+    reg [10:0] acmd_retry; // ACMD41 retry counter (11b = 2,047 retries ~= 1.0s SD spec timeout!)
+    reg [15:0] sd_crc16;   // Bit-serial SD block CRC-16-CCITT (poly 0x1021, init 0x0000)
+    reg        crc16_hi_ok;
 
-    wire [31:0] read_arg = {8'd0, start_lba}; // SDHC/SDXC block addressing (CCS=1)
+    // SDHC/SDXC uses 512-byte block addressing (CCS=1); SDSC uses byte addressing (lba << 9)!
+    wire [31:0] read_arg = card_sdhc ? {8'd0, start_lba} : {start_lba[22:0], 9'd0};
 
     // Pure combinational 6-byte SD command generator (0 FFs!)
     reg [7:0] cmd_tx_byte;
@@ -221,9 +225,21 @@ module sd_ddr_loader #(
         else if (cnt_inc) cnt <= cnt + 18'd1;
 
         if (st == S_CMD_DISPATCH && cmd_step == CS_CMD8)
-            acmd_retry <= 10'd0;
+            acmd_retry <= 11'd0;
         else if (st == S_CMD_DISPATCH && cmd_step == CS_ACMD41 && r1_is_01)
-            acmd_retry <= acmd_retry + 10'd1;
+            acmd_retry <= acmd_retry + 11'd1;
+
+        // Bit-serial SD block CRC-16-CCITT over all 512 data bytes (4,096 bits) of every sector
+        if (st == S_WAIT_FE && spi_done && spi_rx == 8'hFE) begin
+            sd_crc16    <= 16'h0000;
+            crc16_hi_ok <= 1'b1;
+        end else if (st == S_READ_DATA && spi_busy && div_cnt == half_div_lim && spi_phase && !cnt[9]) begin
+            sd_crc16 <= {sd_crc16[14:12], sd_crc16[11] ^ (sd_crc16[15] ^ miso),
+                         sd_crc16[10:5],  sd_crc16[4]  ^ (sd_crc16[15] ^ miso),
+                         sd_crc16[3:0],   (sd_crc16[15] ^ miso)};
+        end else if (st == S_READ_DATA && spi_done && cnt[9:0] == 10'd512) begin
+            crc16_hi_ok <= (spi_rx == sd_crc16[15:8]);
+        end
 
         if (st == S_CMD_EXTRA && spi_done) begin
             if (cnt[1:0] == 2'd0) ocr_ccs <= spi_rx[6]; // OCR bit 30 = byte 0 bit 6
@@ -408,7 +424,7 @@ module sd_ddr_loader #(
                                 spi_tx    <= 8'hFF;
                                 spi_start <= 1'b1;
                                 st        <= S_GAP_FF;
-                            end else if (r1_is_01 && acmd_retry != 10'd1023) begin
+                            end else if (r1_is_01 && acmd_retry != 11'd2047) begin
                                 cmd_step  <= CS_CMD55;
                                 cmd_idx   <= 3'd0;
                                 spi_tx    <= 8'hFF;
@@ -487,7 +503,13 @@ module sd_ddr_loader #(
                             byte_valid <= 1'b1;
                         end
                         if (cnt[9:0] == 10'd513) begin
-                            if (stop_lat || read_stop) begin
+                            if ((CHECK_CRC16 != 0) && !(crc16_hi_ok && (spi_rx == sd_crc16[7:0]))) begin
+                                err_code   <= ERR_READ;
+                                card_ready <= 1'b0;
+                                cmd_step   <= CS_CMD12;
+                                cmd_idx    <= 3'd0;
+                                st         <= S_CMD_SEND;
+                            end else if (stop_lat || read_stop) begin
                                 cmd_step <= CS_CMD12;
                                 cmd_idx  <= 3'd0;
                                 st       <= S_CMD_SEND;

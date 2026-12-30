@@ -19,6 +19,86 @@
 
 `timescale 1ns/1ps
 `include "tensor_defs.vh"
+`ifdef SYNTH_SIM_DATA
+`include "synth_golden.vh"
+`else
+`define G_EMBED_0    0
+`define G_EMBED_1    0
+`define G_EMBED_2    0
+`define G_EMBED_3    0
+`define G_P1_EMBED_0 0
+`define G_P1_EMBED_1 0
+`define G_P1_EMBED_2 0
+`define G_P1_EMBED_3 5120
+`define G_LN1_0      0
+`define G_LN1_1      0
+`define G_LN1_2      0
+`define G_LN1_3      0
+`define G_Q_RAW_0    (-18172)
+`define G_Q_RAW_1    (-15195)
+`define G_Q_RAW_2    2260
+`define G_Q_RAW_3    (-70819)
+`define G_Q_ROPE_0   (-18172)
+`define G_Q_ROPE_1   (-15195)
+`define G_Q_ROPE_2   2260
+`define G_Q_ROPE_3   (-70819)
+`define G_P1_QROPE_0 (-13715)
+`define G_P1_QROPE_1 51498
+`define G_P1_QROPE_2 (-8033)
+`define G_P1_QROPE_3 (-69877)
+`define G_K_ROPE_0   (-195490)
+`define G_K_ROPE_1   9137
+`define G_K_ROPE_2   (-38505)
+`define G_K_ROPE_3   (-73556)
+`define G_P1_KROPE_0 (-92435)
+`define G_P1_KROPE_1 48123
+`define G_P1_KROPE_2 (-55222)
+`define G_P1_KROPE_3 (-41562)
+`define G_V_PROJ_0   (-1541)
+`define G_V_PROJ_1   574
+`define G_V_PROJ_2   (-2232)
+`define G_V_PROJ_3   (-2375)
+`define G_GQA_ATTN_0 (-1469)
+`define G_GQA_ATTN_1 588
+`define G_GQA_ATTN_2 (-2204)
+`define G_GQA_ATTN_3 (-2351)
+`define G_P1_ATTN_0  (-1432)
+`define G_P1_ATTN_1  743
+`define G_P1_ATTN_2  (-1984)
+`define G_P1_ATTN_3  (-2055)
+`define G_X1_RES_0   8872
+`define G_X1_RES_1   17230
+`define G_X1_RES_2   (-10299)
+`define G_X1_RES_3   (-3454)
+`define G_LN2_0      12734
+`define G_LN2_1      26444
+`define G_LN2_2      (-14573)
+`define G_LN2_3      (-4168)
+`define G_W_GATE_0   40074
+`define G_W_GATE_1   104528
+`define G_W_GATE_2   27332
+`define G_W_GATE_3   65444
+`define G_W_UP_0     (-50493)
+`define G_W_UP_1     (-75249)
+`define G_W_UP_2     (-85578)
+`define G_W_UP_3     (-38160)
+`define G_SWIGLU_0   (-19891)
+`define G_SWIGLU_1   (-99754)
+`define G_SWIGLU_2   (-21421)
+`define G_SWIGLU_3   (-27623)
+`define G_L0_OUT_0   329905
+`define G_L0_OUT_1   (-27167)
+`define G_L0_OUT_2   (-753767)
+`define G_L0_OUT_3   119571
+`define G_P1_L0OUT_0 358708
+`define G_P1_L0OUT_1 (-12948)
+`define G_P1_L0OUT_2 (-667402)
+`define G_P1_L0OUT_3 (-68780)
+`define G_P0_TOK     0
+`define G_P0_LOGIT   708888
+`define G_P1_TOK     0
+`define G_P1_LOGIT   824108
+`endif
 
 module tb_smol_canonical;
 
@@ -37,8 +117,13 @@ module tb_smol_canonical;
 
     integer li;
     initial begin
+`ifdef SYNTH_SIM_DATA
+        $readmemh("sim/build/sim_data/l0_nf4_beats.hex",    mem_l0);
+        $readmemh("sim/build/sim_data/wte16_nf4_beats.hex", mem_wte);
+`else
         $readmemh("smollm2/sim/sim_data/l0_nf4_beats.hex",    mem_l0);
         $readmemh("smollm2/sim/sim_data/wte16_nf4_beats.hex", mem_wte);
+`endif
         for (li = 0; li < 6144; li = li + 1) begin mem_kvk[li] = 128'd0; mem_kvv[li] = 128'd0; end
         for (li = 0; li < 1536; li = li + 1) mem_kvs[li] = 128'd0;
     end
@@ -284,80 +369,80 @@ module tb_smol_canonical;
             if (dut.fres_in_v && dut.fres_in_rdy && !fsub && flay == 5'd0) begin
                 if (fseq == 16'd0) begin s_emb0 <= fve; s_emb1 <= fvo; end
                 if (fseq == 16'd1) begin
-                    if (cur_test_pos == 2'd0) check4("EMBED   ", s_emb0, s_emb1, fve, fvo, 0, 0, 0, 0);
-                    if (cur_test_pos == 2'd1) check4("P1_EMBED", s_emb0, s_emb1, fve, fvo, 0, 0, 0, 5120);
+                    if (cur_test_pos == 2'd0) check4("EMBED   ", s_emb0, s_emb1, fve, fvo, `G_EMBED_0, `G_EMBED_1, `G_EMBED_2, `G_EMBED_3);
+                    if (cur_test_pos == 2'd1) check4("P1_EMBED", s_emb0, s_emb1, fve, fvo, `G_P1_EMBED_0, `G_P1_EMBED_1, `G_P1_EMBED_2, `G_P1_EMBED_3);
                 end
             end
             // LN1 -> FORK_QKV (out_valids[3], sub=0, port=0)
             if (dut.r_out_valids[3] && dut.r_out_readys[3] && !rsub && rprt == 8'd0) begin
                 if (rseq == 16'd0) begin s_ln1_0 <= rve; s_ln1_1 <= rvo; end
-                if (rseq == 16'd1 && cur_test_pos == 2'd0) check4("LN1     ", s_ln1_0, s_ln1_1, rve, rvo, 0, 0, 0, 0);
+                if (rseq == 16'd1 && cur_test_pos == 2'd0) check4("LN1     ", s_ln1_0, s_ln1_1, rve, rvo, `G_LN1_0, `G_LN1_1, `G_LN1_2, `G_LN1_3);
             end
             // Q_RAW -> ROPE port 0 (out_valids[6], port=0)
             if (dut.r_out_valids[6] && dut.r_out_readys[6] && rprt == 8'd0) begin
                 if (rseq == 16'd0) begin s_q0 <= rve; s_q1 <= rvo; end
-                if (rseq == 16'd1 && cur_test_pos == 2'd0) check4("Q_RAW   ", s_q0, s_q1, rve, rvo, -18172, -15195, 2260, -70819);
+                if (rseq == 16'd1 && cur_test_pos == 2'd0) check4("Q_RAW   ", s_q0, s_q1, rve, rvo, `G_Q_RAW_0, `G_Q_RAW_1, `G_Q_RAW_2, `G_Q_RAW_3);
             end
             // Q_ROPE -> ATTN port 0 (direct canonical 256-bit channel, port=0)
             if (dut.attn_in_v && dut.attn_in_rdy && aprt == 8'd0) begin
                 if (aseq == 16'd0) begin s_qr0 <= ave; s_qr1 <= avo; end
                 if (aseq == 16'd1) begin
-                    if (cur_test_pos == 2'd0) check4("Q_ROPE  ", s_qr0, s_qr1, ave, avo, -18172, -15195, 2260, -70819);
-                    if (cur_test_pos == 2'd1) check4("P1_QROPE", s_qr0, s_qr1, ave, avo, -13715, 51498, -8033, -69877);
+                    if (cur_test_pos == 2'd0) check4("Q_ROPE  ", s_qr0, s_qr1, ave, avo, `G_Q_ROPE_0, `G_Q_ROPE_1, `G_Q_ROPE_2, `G_Q_ROPE_3);
+                    if (cur_test_pos == 2'd1) check4("P1_QROPE", s_qr0, s_qr1, ave, avo, `G_P1_QROPE_0, `G_P1_QROPE_1, `G_P1_QROPE_2, `G_P1_QROPE_3);
                 end
             end
             // K_ROPE -> ATTN port 1 (direct canonical 256-bit channel, port=1)
             if (dut.attn_in_v && dut.attn_in_rdy && aprt == 8'd1) begin
                 if (aseq == 16'd0) begin s_kr0 <= ave; s_kr1 <= avo; end
                 if (aseq == 16'd1) begin
-                    if (cur_test_pos == 2'd0) check4("K_ROPE  ", s_kr0, s_kr1, ave, avo, -195490, 9137, -38505, -73556);
-                    if (cur_test_pos == 2'd1) check4("P1_KROPE", s_kr0, s_kr1, ave, avo, -92435, 48123, -55222, -41562);
+                    if (cur_test_pos == 2'd0) check4("K_ROPE  ", s_kr0, s_kr1, ave, avo, `G_K_ROPE_0, `G_K_ROPE_1, `G_K_ROPE_2, `G_K_ROPE_3);
+                    if (cur_test_pos == 2'd1) check4("P1_KROPE", s_kr0, s_kr1, ave, avo, `G_P1_KROPE_0, `G_P1_KROPE_1, `G_P1_KROPE_2, `G_P1_KROPE_3);
                 end
             end
             // V_PROJ -> ATTN port 2 (out_valids[7], port=2)
             if (dut.attn_in_v && dut.attn_in_rdy && aprt == 8'd2) begin
                 if (aseq == 16'd0) begin s_v0 <= ave; s_v1 <= avo; end
-                if (aseq == 16'd1 && cur_test_pos == 2'd0) check4("V_PROJ  ", s_v0, s_v1, ave, avo, -1541, 574, -2232, -2375);
+                if (aseq == 16'd1 && cur_test_pos == 2'd0) check4("V_PROJ  ", s_v0, s_v1, ave, avo, `G_V_PROJ_0, `G_V_PROJ_1, `G_V_PROJ_2, `G_V_PROJ_3);
             end
             // GQA_ATTN -> LIN0 port 1 (WO: port=1)
             if (dut.lin0_in_v && dut.lin0_in_rdy && lprt == `LIN0_PORT_WO) begin
                 if (lseq == 16'd0) begin s_at0 <= lve; s_at1 <= lvo; end
                 if (lseq == 16'd1) begin
-                    if (cur_test_pos == 2'd0) check4("GQA_ATTN", s_at0, s_at1, lve, lvo, -1469, 588, -2204, -2351);
-                    if (cur_test_pos == 2'd1) check4("P1_ATTN ", s_at0, s_at1, lve, lvo, -1432, 743, -1984, -2055);
+                    if (cur_test_pos == 2'd0) check4("GQA_ATTN", s_at0, s_at1, lve, lvo, `G_GQA_ATTN_0, `G_GQA_ATTN_1, `G_GQA_ATTN_2, `G_GQA_ATTN_3);
+                    if (cur_test_pos == 2'd1) check4("P1_ATTN ", s_at0, s_at1, lve, lvo, `G_P1_ATTN_0, `G_P1_ATTN_1, `G_P1_ATTN_2, `G_P1_ATTN_3);
                 end
             end
             // X1_RES -> FORK_RES (sub=1)
             if (dut.fres_in_v && dut.fres_in_rdy && fsub) begin
                 if (fseq == 16'd0) begin s_x1_0 <= fve; s_x1_1 <= fvo; end
-                if (fseq == 16'd1 && cur_test_pos == 2'd0) check4("X1_RES  ", s_x1_0, s_x1_1, fve, fvo, 8872, 17230, -10299, -3454);
+                if (fseq == 16'd1 && cur_test_pos == 2'd0) check4("X1_RES  ", s_x1_0, s_x1_1, fve, fvo, `G_X1_RES_0, `G_X1_RES_1, `G_X1_RES_2, `G_X1_RES_3);
             end
             // LN2 -> FORK_QKV (out_valids[3], sub=1)
             if (dut.r_out_valids[3] && dut.r_out_readys[3] && rsub) begin
                 if (rseq == 16'd0) begin s_ln2_0 <= rve; s_ln2_1 <= rvo; end
-                if (rseq == 16'd1 && cur_test_pos == 2'd0) check4("LN2     ", s_ln2_0, s_ln2_1, rve, rvo, 12734, 26444, -14573, -4168);
+                if (rseq == 16'd1 && cur_test_pos == 2'd0) check4("LN2     ", s_ln2_0, s_ln2_1, rve, rvo, `G_LN2_0, `G_LN2_1, `G_LN2_2, `G_LN2_3);
             end
             // W_GATE -> SWIGLU port 0 (out_valids[8], port=0)
             if (dut.r_out_valids[8] && dut.r_out_readys[8] && rprt == 8'd0) begin
                 if (rseq == 16'd0) begin s_g0 <= rve; s_g1 <= rvo; end
-                if (rseq == 16'd1 && cur_test_pos == 2'd0) check4("W_GATE  ", s_g0, s_g1, rve, rvo, 40074, 104528, 27332, 65444);
+                if (rseq == 16'd1 && cur_test_pos == 2'd0) check4("W_GATE  ", s_g0, s_g1, rve, rvo, `G_W_GATE_0, `G_W_GATE_1, `G_W_GATE_2, `G_W_GATE_3);
             end
             // W_UP -> SWIGLU port 1 (out_valids[8], port=1)
             if (dut.r_out_valids[8] && dut.r_out_readys[8] && rprt == 8'd1) begin
                 if (rseq == 16'd0) begin s_u0 <= rve; s_u1 <= rvo; end
-                if (rseq == 16'd1 && cur_test_pos == 2'd0) check4("W_UP    ", s_u0, s_u1, rve, rvo, -50493, -75249, -85578, -38160);
+                if (rseq == 16'd1 && cur_test_pos == 2'd0) check4("W_UP    ", s_u0, s_u1, rve, rvo, `G_W_UP_0, `G_W_UP_1, `G_W_UP_2, `G_W_UP_3);
             end
             // SWIGLU -> LIN0 port 3 (WDOWN: direct canonical 256-bit channel, port=3)
             if (dut.lin0_in_v && dut.lin0_in_rdy && lprt == `LIN0_PORT_WDOWN) begin
                 if (lseq == 16'd0) begin s_sw0 <= lve; s_sw1 <= lvo; end
-                if (lseq == 16'd1 && cur_test_pos == 2'd0) check4("SWIGLU  ", s_sw0, s_sw1, lve, lvo, -19891, -99754, -21421, -27623);
+                if (lseq == 16'd1 && cur_test_pos == 2'd0) check4("SWIGLU  ", s_sw0, s_sw1, lve, lvo, `G_SWIGLU_0, `G_SWIGLU_1, `G_SWIGLU_2, `G_SWIGLU_3);
             end
             // L0_OUT -> RMSNORM (out_valids[2], layer=1 = FINAL)
             if (dut.r_out_valids[2] && dut.r_out_readys[2] && rlay == 5'd1) begin
                 if (rseq == 16'd0) begin s_l0_0 <= rve; s_l0_1 <= rvo; end
                 if (rseq == 16'd1) begin
-                    if (cur_test_pos == 2'd0) check4("L0_OUT  ", s_l0_0, s_l0_1, rve, rvo, 329905, -27167, -753767, 119571);
-                    if (cur_test_pos == 2'd1) check4("P1_L0OUT", s_l0_0, s_l0_1, rve, rvo, 358708, -12948, -667402, -68780);
+                    if (cur_test_pos == 2'd0) check4("L0_OUT  ", s_l0_0, s_l0_1, rve, rvo, `G_L0_OUT_0, `G_L0_OUT_1, `G_L0_OUT_2, `G_L0_OUT_3);
+                    if (cur_test_pos == 2'd1) check4("P1_L0OUT", s_l0_0, s_l0_1, rve, rvo, `G_P1_L0OUT_0, `G_P1_L0OUT_1, `G_P1_L0OUT_2, `G_P1_L0OUT_3);
                 end
             end
         end
@@ -474,8 +559,10 @@ module tb_smol_canonical;
         push_tok({`PE_ID_EMBED, 8'd0, `TTYPE_UINT64, 8'd1, 8'h01, 16'd0, 64'd1,
                   pid1_rwx_cap[127:32], 16'd1, pid1_rwx_cap[15:0]});
         wait_out(3000000);
-        if (got_type !== `TTYPE_UINT64 || `GET_REQ_ID(got_tok) !== 8'd1) begin
-            $display("FAIL TEST 1: type=0x%02x req_id=%0d", got_type, `GET_REQ_ID(got_tok));
+        if (got_type !== `TTYPE_UINT64 || `GET_REQ_ID(got_tok) !== 8'd1 ||
+            got_val[15:0] !== `G_P0_TOK || $signed(got_val[63:32]) !== `G_P0_LOGIT) begin
+            $display("FAIL TEST 1: type=0x%02x req_id=%0d got=(%0d,%0d) exp=(%0d,%0d)",
+                     got_type, `GET_REQ_ID(got_tok), got_val[15:0], $signed(got_val[63:32]), `G_P0_TOK, `G_P0_LOGIT);
             errs = errs + 1;
         end else begin
             $display("PASS TEST 1: pos=0 LM_HEAD tok=%0d logit=%0d | cyc=%0d | 256b hops=%0d | Q||K||V=%0d cyc | GATE||UP=%0d cyc",
@@ -504,8 +591,10 @@ module tb_smol_canonical;
         wait_out(4000000);
         enable_stalls = 1'b0;
         monitor_en    = 1'b0;
-        if (got_type !== `TTYPE_UINT64 || `GET_REQ_ID(got_tok) !== 8'd2) begin
-            $display("FAIL TEST 2: type=0x%02x req_id=%0d", got_type, `GET_REQ_ID(got_tok));
+        if (got_type !== `TTYPE_UINT64 || `GET_REQ_ID(got_tok) !== 8'd2 ||
+            got_val[15:0] !== `G_P1_TOK || $signed(got_val[63:32]) !== `G_P1_LOGIT) begin
+            $display("FAIL TEST 2: type=0x%02x req_id=%0d got=(%0d,%0d) exp=(%0d,%0d)",
+                     got_type, `GET_REQ_ID(got_tok), got_val[15:0], $signed(got_val[63:32]), `G_P1_TOK, `G_P1_LOGIT);
             errs = errs + 1;
         end else begin
             $display("PASS TEST 2: pos=1 LM_HEAD tok=%0d logit=%0d (cyc=%0d, UG290 viol=%0d)",
@@ -715,9 +804,9 @@ module tb_smol_canonical;
         push_tok({`PE_ID_EMBED, 8'd0, `TTYPE_UINT64, 8'd91, 8'h01, 16'd0, 64'd1,
                   pid1_rwx_cap[127:32], 16'd1, pid1_rwx_cap[15:0]});
         wait_out(3000000);
-        if (got_type !== `TTYPE_UINT64 || `GET_REQ_ID(got_tok) !== 8'd91 || $signed(got_val[63:32]) !== 32'sd708888) begin
-            $display("FAIL [S11]: post-fault recovery inference failed! type=%02x req=%0d logit=%0d",
-                     got_type, `GET_REQ_ID(got_tok), $signed(got_val[63:32]));
+        if (got_type !== `TTYPE_UINT64 || `GET_REQ_ID(got_tok) !== 8'd91 || $signed(got_val[63:32]) !== `G_P0_LOGIT) begin
+            $display("FAIL [S11]: post-fault recovery inference failed! type=%02x req=%0d logit=%0d (exp %0d)",
+                     got_type, `GET_REQ_ID(got_tok), $signed(got_val[63:32]), `G_P0_LOGIT);
             errs = errs + 1;
         end else begin
             $display("PASS [S11]: post-S8/S9/S10 full Layer-0 recovery inference BIT-EXACT (tok=%0d logit=%0d)!",

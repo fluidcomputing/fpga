@@ -98,7 +98,7 @@ module quickddr3 #(
     inout  wire [LANES-1:0]     ddr_dqs_n
 );
     localparam integer CK_MHZ_AUTO =
-        (PHY_FAMILY == "GW2A") ? ((FREQ_MODE == 1) ? 297 : (FREQ_MODE == 2) ? 324 : (FREQ_MODE == 3) ? 360 : (FREQ_MODE == 4) ? 341 : 396) :
+        (PHY_FAMILY == "GW2A") ? ((FREQ_MODE == 1) ? 297 : (FREQ_MODE == 2) ? 324 : 396) :
                                  ((FREQ_MODE == 1) ? 297 : (FREQ_MODE == 2) ? 300 : 400);
 
     // -------------------------------------------------------------------------

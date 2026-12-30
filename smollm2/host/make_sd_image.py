@@ -66,6 +66,17 @@ def lfsr8_file(path: str) -> int:
     return h
 
 
+def crc32_file(path: str) -> int:
+    c = 0
+    with open(path, "rb") as f:
+        while True:
+            buf = f.read(1 << 20)
+            if not buf:
+                break
+            c = zlib.crc32(buf, c)
+    return c & 0xFFFFFFFF
+
+
 def build_graph_sector(weights_path: str, weights_lba: int = 2048) -> bytes:
     sz = os.path.getsize(weights_path)
     assert sz % 16 == 0, f"Weight file size {sz} not 16-byte aligned"
@@ -74,6 +85,7 @@ def build_graph_sector(weights_path: str, weights_lba: int = 2048) -> bytes:
         hdr = f.read(64)
     assert hdr[:8] == b"FLSMOLN4", f"Unexpected weight magic: {hdr[:8]!r}"
     h8 = lfsr8_file(weights_path)
+    w_crc32 = crc32_file(weights_path)
 
     # Pack 128-byte fixed header + canonical PE graph edge list + trailing CRC32 at bytes [508..511]
     fixed = struct.pack(
@@ -95,7 +107,7 @@ def build_graph_sector(weights_path: str, weights_lba: int = 2048) -> bytes:
         4903936,       # [60..63] PID 2 cap base (private KV slot 1 for B=2)
         5318656,       # [64..67] PID 2 cap bound
     )
-    meta2 = struct.pack("<IIII", 2, len(SMOL_GRAPH_EDGES), 0x07, 0)  # max_batch=2, n_edges, rights=RWX
+    meta2 = struct.pack("<IIII", 2, len(SMOL_GRAPH_EDGES), 0x07, w_crc32)  # max_batch=2, n_edges, rights=RWX, weights IEEE CRC32!
     edges_bytes = b"".join(struct.pack("<HBHBxx", sp, sport, dp, dport) for sp, sport, dp, dport in SMOL_GRAPH_EDGES)
     body = fixed + meta2 + edges_bytes
     assert len(body) <= 508, f"Graph sector overflow: {len(body)} bytes"

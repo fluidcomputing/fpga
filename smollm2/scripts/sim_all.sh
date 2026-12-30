@@ -35,27 +35,44 @@ INC_FLAGS=(
   -I "$ROOT/smollm2/rtl"
 )
 
+run_sim() {
+  local name="$1"
+  local vvp_bin="$2"
+  local log="$ROOT/sim/build/${name}.log"
+  stdbuf -oL vvp "$vvp_bin" | tee "$log"
+  if grep -Eq "^(FAIL|FAILED|FATAL)" "$log" || ! grep -Eq "ALL .* PASSED" "$log"; then
+    echo "ERROR: ${name} FAILED!" >&2
+    exit 1
+  fi
+}
+
 echo "=== [1/4] tb_sd_loader ==="
 iverilog -g2012 "${INC_FLAGS[@]}" -o "$ROOT/sim/build/tb_sd_loader.vvp" \
   "$ROOT/rtl/fluid/sd_ddr_loader.v" "$ROOT/smollm2/sim/tb_sd_loader.v"
-vvp "$ROOT/sim/build/tb_sd_loader.vvp"
+run_sim "tb_sd_loader" "$ROOT/sim/build/tb_sd_loader.vvp"
 
 echo "=== [2/4] tb_smol_boot ==="
 iverilog -g2012 "${INC_FLAGS[@]}" -o "$ROOT/sim/build/tb_smol_boot.vvp" \
   "${FLUID_SRCS[@]}" "$ROOT/smollm2/sim/tb_smol_boot.v"
-vvp "$ROOT/sim/build/tb_smol_boot.vvp"
+run_sim "tb_smol_boot" "$ROOT/sim/build/tb_smol_boot.vvp"
 
+DATA_FLAGS=()
 if [[ -f "$ROOT/smollm2/sim/sim_data/l0_nf4_beats.hex" && -f "$ROOT/smollm2/sim/sim_data/wte16_nf4_beats.hex" ]]; then
-  echo "=== [3/4] tb_smol_canonical ==="
-  iverilog -g2012 "${INC_FLAGS[@]}" -o "$ROOT/sim/build/tb_smol_canonical.vvp" \
-    "${FLUID_SRCS[@]}" "$ROOT/smollm2/sim/tb_smol_canonical.v"
-  vvp "$ROOT/sim/build/tb_smol_canonical.vvp"
-
-  echo "=== [4/4] tb_smol_2board ==="
-  iverilog -g2012 "${INC_FLAGS[@]}" -o "$ROOT/sim/build/tb_smol_2board.vvp" \
-    "${FLUID_SRCS[@]}" "$ROOT/smollm2/sim/tb_smol_2board.v"
-  vvp "$ROOT/sim/build/tb_smol_2board.vvp"
+  echo "=== Using exported SmolLM2-135M Layer-0 vectors (smollm2/sim/sim_data/) ==="
 else
-  echo "=== [3-4/4] Skipped tb_smol_canonical & tb_smol_2board (missing smollm2/sim/sim_data/*.hex) ==="
-  echo "    Generate Layer-0 NF4 test vectors with: python3 smollm2/host/export_smollm2_nf4.py"
+  echo "=== Generating deterministic synthetic NF4 Layer-0 vectors (zero download) ==="
+  python3 "$ROOT/smollm2/sim/gen_synth_vectors.py" "$ROOT/sim/build/sim_data"
+  DATA_FLAGS=(-DSYNTH_SIM_DATA -I "$ROOT/sim/build/sim_data")
 fi
+
+echo "=== [3/4] tb_smol_canonical ==="
+iverilog -g2012 "${INC_FLAGS[@]}" "${DATA_FLAGS[@]}" -o "$ROOT/sim/build/tb_smol_canonical.vvp" \
+  "${FLUID_SRCS[@]}" "$ROOT/smollm2/sim/tb_smol_canonical.v"
+run_sim "tb_smol_canonical" "$ROOT/sim/build/tb_smol_canonical.vvp"
+
+echo "=== [4/4] tb_smol_2board ==="
+iverilog -g2012 "${INC_FLAGS[@]}" "${DATA_FLAGS[@]}" -o "$ROOT/sim/build/tb_smol_2board.vvp" \
+  "${FLUID_SRCS[@]}" "$ROOT/smollm2/sim/tb_smol_2board.v"
+run_sim "tb_smol_2board" "$ROOT/sim/build/tb_smol_2board.vvp"
+
+echo "=== ALL 4 SMOLLM2 TESTBENCHES PASSED (0 SKIPPED, 0 FAILURES) ==="

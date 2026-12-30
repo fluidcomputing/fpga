@@ -179,6 +179,35 @@ module tb_smol_boot;
     reg [31:0] cur_lba;
     reg        in_cmd;
 
+    function [15:0] sd_crc16_byte;
+        input [15:0] c;
+        input [7:0]  b;
+        integer bi;
+        reg fb;
+        reg [15:0] t;
+        begin
+            t = c;
+            for (bi = 7; bi >= 0; bi = bi - 1) begin
+                fb = t[15] ^ b[bi];
+                t  = {t[14:12], t[11] ^ fb, t[10:5], t[4] ^ fb, t[3:0], fb};
+            end
+            sd_crc16_byte = t;
+        end
+    endfunction
+
+    function [31:0] ieee_crc32_byte;
+        input [31:0] c;
+        input [7:0]  b;
+        integer bi;
+        reg [31:0] t;
+        begin
+            t = c ^ {24'd0, b};
+            for (bi = 0; bi < 8; bi = bi + 1)
+                t = t[0] ? ({1'b0, t[31:1]} ^ 32'hEDB8_8320) : {1'b0, t[31:1]};
+            ieee_crc32_byte = t;
+        end
+    endfunction
+
     task push_tx;
         input [7:0] b;
         begin
@@ -190,19 +219,24 @@ module tb_smol_boot;
     task enqueue_sector;
         input [31:0] lba;
         integer k;
+        reg [7:0]  b;
+        reg [15:0] c16;
         begin
             push_tx(8'hFF);
             push_tx(8'hFE);
+            c16 = 16'h0000;
             for (k = 0; k < 512; k = k + 1) begin
                 if (lba == 32'd0)
-                    push_tx(card_mem_lba0[k]);
+                    b = card_mem_lba0[k];
                 else if (lba >= 32'd2048 && lba < 32'd2051)
-                    push_tx(card_mem_lba2048[(lba - 32'd2048) * 512 + k]);
+                    b = card_mem_lba2048[(lba - 32'd2048) * 512 + k];
                 else
-                    push_tx(8'hA5);
+                    b = 8'hA5;
+                push_tx(b);
+                c16 = sd_crc16_byte(c16, b);
             end
-            push_tx(8'h12);
-            push_tx(8'h34);
+            push_tx(c16[15:8]);
+            push_tx(c16[7:0]);
         end
     endtask
 
@@ -355,8 +389,10 @@ module tb_smol_boot;
     reg [127:0] cap_rx, cap_small, cap_full;
     reg [127:0] exp_beat;
 
+    reg [31:0] exp_w_crc32, exp_h_crc32;
+
     initial begin
-        // Populate LBA 2048: 64-beat FLSMOLN4 test image + compute exact GF(2^8) LFSR-8
+        // Populate LBA 2048: 64-beat FLSMOLN4 test image + compute exact LFSR-8 & IEEE CRC-32
         for (i = 0; i < 1536; i = i + 1) card_mem_lba2048[i] = (i * 7 + 8'h23) & 8'hFF;
         // Beat 0: "FLSMOLN4"
         card_mem_lba2048[0] = "F"; card_mem_lba2048[1] = "L"; card_mem_lba2048[2] = "S"; card_mem_lba2048[3] = "M";
@@ -367,11 +403,15 @@ module tb_smol_boot;
         card_mem_lba2048[38] = (TEST_BEATS >> 16) & 8'hFF;
         card_mem_lba2048[39] = 8'd0;
 
-        exp_lfsr8 = 8'd0;
-        for (i = 0; i < TEST_BEATS * 16; i = i + 1)
-            exp_lfsr8 = ({exp_lfsr8[6:0], 1'b0} ^ (exp_lfsr8[7] ? 8'h1D : 8'h00)) ^ card_mem_lba2048[i];
+        exp_lfsr8   = 8'd0;
+        exp_w_crc32 = 32'hFFFF_FFFF;
+        for (i = 0; i < TEST_BEATS * 16; i = i + 1) begin
+            exp_lfsr8   = ({exp_lfsr8[6:0], 1'b0} ^ (exp_lfsr8[7] ? 8'h1D : 8'h00)) ^ card_mem_lba2048[i];
+            exp_w_crc32 = ieee_crc32_byte(exp_w_crc32, card_mem_lba2048[i]);
+        end
+        exp_w_crc32 = ~exp_w_crc32;
 
-        // Populate LBA 0: Canonical "FLUIDGR1" v1 descriptor
+        // Populate LBA 0: Canonical "FLUIDGR1" v1 descriptor + payload CRC-32 [80..83] + header CRC-32 [508..511]
         for (i = 0; i < 512; i = i + 1) card_mem_lba0[i] = 8'd0;
         card_mem_lba0[0] = "F"; card_mem_lba0[1] = "L"; card_mem_lba0[2] = "U"; card_mem_lba0[3] = "I";
         card_mem_lba0[4] = "D"; card_mem_lba0[5] = "G"; card_mem_lba0[6] = "R"; card_mem_lba0[7] = "1";
@@ -386,6 +426,20 @@ module tb_smol_boot;
         card_mem_lba0[56] = 8'h00; card_mem_lba0[57] = 8'hD4; card_mem_lba0[58] = 8'h4A; card_mem_lba0[59] = 8'h00;
         // n_edges = 20 at byte 72
         card_mem_lba0[72] = 8'd20;
+        // full-image IEEE CRC-32 at bytes 80..83
+        card_mem_lba0[80] = exp_w_crc32[ 7: 0];
+        card_mem_lba0[81] = exp_w_crc32[15: 8];
+        card_mem_lba0[82] = exp_w_crc32[23:16];
+        card_mem_lba0[83] = exp_w_crc32[31:24];
+        // LBA-0 header IEEE CRC-32 over bytes 0..507 stored at [508..511]
+        exp_h_crc32 = 32'hFFFF_FFFF;
+        for (i = 0; i < 508; i = i + 1)
+            exp_h_crc32 = ieee_crc32_byte(exp_h_crc32, card_mem_lba0[i]);
+        exp_h_crc32 = ~exp_h_crc32;
+        card_mem_lba0[508] = exp_h_crc32[ 7: 0];
+        card_mem_lba0[509] = exp_h_crc32[15: 8];
+        card_mem_lba0[510] = exp_h_crc32[23:16];
+        card_mem_lba0[511] = exp_h_crc32[31:24];
 
         for (i = 0; i < 128; i = i + 1) ddr_mem[i] = 128'd0;
         acmd41_tries = 0;
@@ -542,12 +596,33 @@ module tb_smol_boot;
                      resp_tok[`TOKEN_VALUE_LO+47:`TOKEN_VALUE_LO+40], ddr_wr_cnt - w0);
             errors = errors + 1;
         end else begin
-            $display("PASS T7: Host-triggered PE_BOOT (0xA000, port=1) reloaded %0d beats (lfsr8=0x%02h, total hops=%0d)",
-                     TEST_BEATS, exp_lfsr8, dbg_hop_cnt);
+            $display("PASS T7: Host-triggered PE_BOOT (0xA000, port=1) reloaded %0d beats (lfsr8=0x%02h, crc32=0x%08h, total hops=%0d)",
+                     TEST_BEATS, exp_lfsr8, exp_w_crc32, dbg_hop_cnt);
         end
 
+        // ---------------------------------------------------------------------
+        // T8: Corrupted LBA-0 FLUIDGR1 IEEE CRC-32 -> PE_BOOT MUST abort (0x86, graph_valid=0, 0 DDR3 writes)!
+        // ---------------------------------------------------------------------
+        card_mem_lba0[508] = card_mem_lba0[508] ^ 8'h01;
+        w0 = ddr_wr_cnt;
+        send_token({
+            `PE_ID_BOOT, 8'd1, `TTYPE_UINT64, 8'h27, 8'd0, 16'd0,
+            64'd0,
+            cap_full
+        });
+        wait_out_token(resp_tok);
+        if (`GET_TYPE(resp_tok) != `TTYPE_ERROR || resp_tok[`TOKEN_VALUE_LO+7:`TOKEN_VALUE_LO] != 8'h86 ||
+            boot_graph_valid !== 1'b0 || ddr_wr_cnt != w0) begin
+            $display("FAIL T8 (corrupt LBA-0 CRC32): type=%02h err=%02h gv=%b ddr_wr_delta=%0d",
+                     `GET_TYPE(resp_tok), resp_tok[`TOKEN_VALUE_LO+7:`TOKEN_VALUE_LO], boot_graph_valid, ddr_wr_cnt - w0);
+            errors = errors + 1;
+        end else begin
+            $display("PASS T8: Corrupted LBA-0 FLUIDGR1 IEEE CRC-32 aborted PE_BOOT cleanly (0x86, 0 DDR3 writes)!");
+        end
+        card_mem_lba0[508] = card_mem_lba0[508] ^ 8'h01;
+
         if (errors == 0)
-            $display("\n=== ALL 7 PE_BOOT (0xA000) + PE_SD_IO (0xC100) CANONICAL FLUID TESTS PASSED! ===");
+            $display("\n=== ALL 8 PE_BOOT (0xA000) + PE_SD_IO (0xC100) CANONICAL FLUID TESTS PASSED! ===");
         else
             $display("\n=== FAILED with %0d errors ===", errors);
         $finish;

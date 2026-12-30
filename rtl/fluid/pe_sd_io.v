@@ -83,12 +83,20 @@ module pe_sd_io #(
 
     // Separate CE-only FLUIDGR1 probe registers (zero mux LUTs!)
     reg         probe_valid;
-    reg [6:0]   probe_idx;
+    reg [8:0]   probe_idx;
     reg [15:0]  g_w_lba;
     reg [22:0]  g_w_beats;
     reg [7:0]   g_exp_lfsr8;
     reg [15:0]  g_pid1_bound_hi;
     reg [7:0]   g_n_edges;
+    reg [31:0]  g_exp_crc32;
+
+    // 1-bit-per-cycle IEEE 802.3 CRC-32 (poly 0xEDB88320, init 0xFFFFFFFF, residue 0xDEBB20E3)
+    // Verifies BOTH LBA-0 FLUIDGR1 header (all 512 B -> residue 0xDEBB20E3) AND full weight payload [80..83]!
+    reg [31:0]  crc32_r;
+    reg [3:0]   crc32_cnt;
+    wire [31:0] crc32_fin    = ~crc32_r;
+    wire        dma_crc_bad  = req_chk_lfsr && ((lfsr8 != req_exp_lfsr8) || ((g_exp_crc32 != 32'd0) && (crc32_fin != g_exp_crc32)));
 
     // DMA streaming state (at_beat0 tracks Beat 0 for "FLSMOLN4" magic check; probe_idx[3:0] reused as byte_idx!)
     reg [127:0] beat_sh;
@@ -232,7 +240,9 @@ module pe_sd_io #(
             req_chk_magic <= in_token[`TOKEN_VALUE_LO + 56];
             req_chk_lfsr  <= in_token[`TOKEN_VALUE_LO + 57];
             rem_beats     <= in_chk_len[22:0];
-            probe_idx     <= 7'd0;
+            probe_idx     <= 9'd0;
+            crc32_r       <= 32'hFFFF_FFFF;
+            crc32_cnt     <= 4'd0;
             if (`GET_PORT(in_token) == 8'd1) begin
                 if (!cap_ok_r) begin
                     out_err_r <= cap_err_r;
@@ -240,7 +250,16 @@ module pe_sd_io #(
                     ddr_wr_beat <= {`GET_SEQ_ID(in_token), 8'd0};
                     lfsr8       <= 8'd0;
                 end
+            end else begin
+                g_exp_crc32 <= 32'd0;
             end
+        end else if (crc32_cnt != 4'd0) begin
+            crc32_r   <= crc32_r[0] ? ({1'b0, crc32_r[31:1]} ^ 32'hEDB8_8320) : {1'b0, crc32_r[31:1]};
+            crc32_cnt <= crc32_cnt - 4'd1;
+        end else if ((state == S_PROBE_RUN && sd_byte_valid && !sd_read_stop) ||
+                     (state == S_DMA_RUN   && sd_byte_valid && !dma_magic_bad && !sd_read_stop)) begin
+            crc32_r   <= {crc32_r[31:8], crc32_r[7:0] ^ sd_byte_data};
+            crc32_cnt <= 4'd8;
         end
 
         if (state == S_SD_INIT && sd_done && sd_err_code != 3'd0)
@@ -256,18 +275,22 @@ module pe_sd_io #(
 
         if (state == S_PROBE_RUN) begin
             if (sd_byte_valid && !sd_read_stop) begin
-                if (probe_idx != 7'd79) probe_idx <= probe_idx + 7'd1;
+                if (probe_idx != 9'd511) probe_idx <= probe_idx + 9'd1;
                 if (probe_valid) begin
                     case (probe_idx)
-                        7'd40: g_w_lba[7:0]          <= sd_byte_data;
-                        7'd41: g_w_lba[15:8]         <= sd_byte_data;
-                        7'd44: g_w_beats[7:0]        <= sd_byte_data;
-                        7'd45: g_w_beats[15:8]       <= sd_byte_data;
-                        7'd46: g_w_beats[22:16]      <= sd_byte_data[6:0];
-                        7'd48: g_exp_lfsr8           <= sd_byte_data;
-                        7'd57: g_pid1_bound_hi[7:0]  <= sd_byte_data;
-                        7'd58: g_pid1_bound_hi[15:8] <= sd_byte_data;
-                        7'd72: g_n_edges             <= sd_byte_data;
+                        9'd40: g_w_lba[7:0]          <= sd_byte_data;
+                        9'd41: g_w_lba[15:8]         <= sd_byte_data;
+                        9'd44: g_w_beats[7:0]        <= sd_byte_data;
+                        9'd45: g_w_beats[15:8]       <= sd_byte_data;
+                        9'd46: g_w_beats[22:16]      <= sd_byte_data[6:0];
+                        9'd48: g_exp_lfsr8           <= sd_byte_data;
+                        9'd57: g_pid1_bound_hi[7:0]  <= sd_byte_data;
+                        9'd58: g_pid1_bound_hi[15:8] <= sd_byte_data;
+                        9'd72: g_n_edges             <= sd_byte_data;
+                        9'd80: g_exp_crc32[7:0]      <= sd_byte_data;
+                        9'd81: g_exp_crc32[15:8]     <= sd_byte_data;
+                        9'd82: g_exp_crc32[23:16]    <= sd_byte_data;
+                        9'd83: g_exp_crc32[31:24]    <= sd_byte_data;
                         default: ;
                     endcase
                 end
@@ -278,19 +301,19 @@ module pe_sd_io #(
         if (state == S_DMA_RUN && sd_byte_valid && !dma_magic_bad && !sd_read_stop) begin
             lfsr8 <= ({lfsr8[6:0], 1'b0} ^ (lfsr8[7] ? 8'h1D : 8'h00)) ^ sd_byte_data;
             if (probe_idx[3:0] == 4'd15) begin
-                probe_idx <= 7'd0;
+                probe_idx <= 9'd0;
                 rem_beats <= rem_beats - 23'd1;
             end else begin
-                probe_idx <= {3'd0, probe_idx[3:0] + 4'd1};
+                probe_idx <= {5'd0, probe_idx[3:0] + 4'd1};
             end
         end
 
-        if (state == S_DMA_FLUSH && !ddr_wr_valid) begin
+        if (state == S_DMA_FLUSH && !ddr_wr_valid && (crc32_cnt == 4'd0)) begin
             if (dma_magic_bad)
                 out_err_r <= `SD_STAT_MAGIC;
             else if (sd_err_code != 3'd0)
                 out_err_r <= {1'b0, sd_err_code};
-            else if (req_chk_lfsr && (req_exp_lfsr8 != 8'd0) && (lfsr8 != req_exp_lfsr8))
+            else if (dma_crc_bad)
                 out_err_r <= `SD_STAT_CRC;
             else
                 out_err_r <= 4'd0;
@@ -383,22 +406,24 @@ module pe_sd_io #(
 
                 S_PROBE_RUN: begin
                     if (sd_byte_valid && !sd_read_stop) begin
-                        if (probe_idx < 7'd8) begin
+                        if (probe_idx < 9'd8) begin
                             if (sd_byte_data != exp_magic_byte)
                                 probe_valid <= 1'b0;
-                        end else if (probe_idx == 7'd8) begin
+                        end else if (probe_idx == 9'd8) begin
                             if (sd_byte_data != 8'd1)
                                 probe_valid <= 1'b0;
-                        end else if ((probe_idx == 7'd42) || (probe_idx == 7'd43) ||
-                                     (probe_idx == 7'd47) || (probe_idx == 7'd59)) begin
+                        end else if ((probe_idx == 9'd42) || (probe_idx == 9'd43) ||
+                                     (probe_idx == 9'd47) || (probe_idx == 9'd59)) begin
                             if (sd_byte_data != 8'd0)
                                 probe_valid <= 1'b0;
-                        end
-                        if (probe_idx == 7'd79)
+                        end else if (probe_idx == 9'd511) begin
                             sd_read_stop <= 1'b1;
+                        end
                     end
                     if (sd_done) begin
                         sd_read_stop <= 1'b0;
+                        if (crc32_r != 32'hDEBB_20E3)
+                            probe_valid <= 1'b0;
                         out_is_err_r <= (sd_err_code != 3'd0);
                         out_err_sd_r <= (sd_err_code != 3'd0);
                         out_valid_r  <= 1'b1;
@@ -435,10 +460,9 @@ module pe_sd_io #(
                 end
 
                 S_DMA_FLUSH: begin
-                    if (!ddr_wr_valid) begin
+                    if (!ddr_wr_valid && (crc32_cnt == 4'd0)) begin
                         dma_cap_ok_r <= 1'b0;
-                        if (dma_magic_bad || (sd_err_code != 3'd0) ||
-                            (req_chk_lfsr && (req_exp_lfsr8 != 8'd0) && (lfsr8 != req_exp_lfsr8))) begin
+                        if (dma_magic_bad || (sd_err_code != 3'd0) || dma_crc_bad) begin
                             out_is_err_r <= 1'b1;
                             out_err_sd_r <= 1'b1;
                         end else begin

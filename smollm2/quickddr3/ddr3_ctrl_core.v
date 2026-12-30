@@ -1,6 +1,13 @@
 // =============================================================================
 // Vendor-Independent 1:4 DDR3 Controller Core (Level 1 & Level 2 Parameterized)
 // =============================================================================
+// NOTICE OF MODIFICATIONS (Apache License 2.0, Section 4(b)):
+//   Modified from upstream nand2mario/quickddr3 for fluidcomputing/fpga (2026-12-30):
+//     1. Fixed write DQS preamble enable (`wr_dqs_oen`) on burst start from
+//        `4'b0001` (0.5 tCK in Gowin OSER8) to `4'b0000` (full 1.0 tCK >= 0.9 tCK
+//        JEDEC tWPRE compliance).
+//     2. Refresh rate uses standard commercial-temperature (<= 85 C) tREFI.
+// =============================================================================
 // Features:
 //   - Unified valid/ready request channel (req_valid/ready, req_we, req_addr,
 //     req_wdata, active-HIGH req_wstrb, req_tag)
@@ -624,11 +631,11 @@ module ddr3_ctrl_core #(
             wr_d2 <= wr_d1;
 
             case ({wr_d1, wr_d2})
-                2'b10: begin // Start of write burst: early DQ/DM enable + 1 tCK DQS preamble + beats 0..5
+                2'b10: begin // Start of write burst: early DQ/DM enable + full 1.0 tCK DQS preamble + beats 0..5
                     wr_dm      <= {wmask_d1[6*LANES-1:0],  {(2*LANES){1'b0}}};
                     wr_dq_oen  <= 4'b0000;
                     wr_dqs_pat <= 8'b1010_1000;
-                    wr_dqs_oen <= 4'b0001;
+                    wr_dqs_oen <= 4'b0000;
                 end
                 2'b11: begin // Back-to-back continuous write: prev beats 6..7 + new beats 0..5!
                     wr_dm      <= {wmask_d1[6*LANES-1:0],  wmask_d2_hi};

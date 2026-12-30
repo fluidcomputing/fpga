@@ -62,6 +62,24 @@ module tb_sd_loader;
     reg [31:0] cur_lba;
     integer    sec_byte;
     reg        in_cmd;
+    reg        card_is_sdhc   = 1'b1;
+    reg        corrupt_crc16  = 1'b0;
+
+    function [15:0] sd_crc16_byte;
+        input [15:0] c;
+        input [7:0]  b;
+        integer bi;
+        reg fb;
+        reg [15:0] t;
+        begin
+            t = c;
+            for (bi = 7; bi >= 0; bi = bi - 1) begin
+                fb = t[15] ^ b[bi];
+                t  = {t[14:12], t[11] ^ fb, t[10:5], t[4] ^ fb, t[3:0], fb};
+            end
+            sd_crc16_byte = t;
+        end
+    endfunction
 
     task push_tx;
         input [7:0] b;
@@ -74,19 +92,25 @@ module tb_sd_loader;
     task enqueue_sector;
         input [31:0] lba;
         integer k;
+        reg [7:0]  b;
+        reg [15:0] c16;
         begin
             push_tx(8'hFF); // 1 busy/gap byte before 0xFE
             push_tx(8'hFE); // data start token
+            c16 = 16'h0000;
             for (k = 0; k < 512; k = k + 1) begin
                 if (lba == 32'd0)
-                    push_tx(card_mem_lba0[k]);
+                    b = card_mem_lba0[k];
                 else if (lba >= 32'd2048 && lba < 32'd2051)
-                    push_tx(card_mem_lba2048[(lba - 32'd2048) * 512 + k]);
+                    b = card_mem_lba2048[(lba - 32'd2048) * 512 + k];
                 else
-                    push_tx(8'hA5);
+                    b = 8'hA5;
+                push_tx(b);
+                c16 = sd_crc16_byte(c16, b);
             end
-            push_tx(8'h12); // CRC16 hi
-            push_tx(8'h34); // CRC16 lo
+            if (corrupt_crc16) c16 = c16 ^ 16'h0001;
+            push_tx(c16[15:8]); // real SD CRC16 hi
+            push_tx(c16[7:0]);  // real SD CRC16 lo
         end
     endtask
 
@@ -163,14 +187,14 @@ module tb_sd_loader;
                                 tx_head = 0; tx_tail = 0;
                                 push_tx(8'hFF);
                                 push_tx(8'h00);
-                                push_tx(8'hC0); // CCS=1 (SDHC)
+                                push_tx(card_is_sdhc ? 8'hC0 : 8'h80); // CCS=1 (SDHC) or CCS=0 (SDSC)
                                 push_tx(8'hFF);
                                 push_tx(8'h80);
                                 push_tx(8'h00);
                             end
                             6'd18: begin // CMD18 READ_MULTIPLE_BLOCK
                                 tx_head       = 0; tx_tail = 0;
-                                cur_lba       = cmd_buf[39:8];
+                                cur_lba       = card_is_sdhc ? cmd_buf[39:8] : (cmd_buf[39:8] >> 9);
                                 in_read_multi = 1'b1;
                                 push_tx(8'hFF);
                                 push_tx(8'h00); // R1=OK
@@ -321,7 +345,45 @@ module tb_sd_loader;
         end
         $display("[PASS] T5: Back-to-back CMD18 reload after CMD12 OK!");
 
-        $display("ALL 5 SD_DDR_LOADER TESTS PASSED!");
+        // ---- TEST 6: Corrupted SD block CRC-16 -> ERR_READ (4) & card_ready cleared! ----
+        corrupt_crc16 = 1'b1;
+        got_cnt = 0; stop_at_bytes = 512; read_stop = 1'b0; start_lba = 32'd2048;
+        repeat (5) @(posedge clk);
+        @(posedge clk); read_start = 1'b1;
+        @(posedge clk); read_start = 1'b0;
+        @(posedge done);
+        read_stop = 1'b0;
+        corrupt_crc16 = 1'b0;
+        if (err_code !== 3'd4 || card_ready !== 1'b0) begin
+            $display("FAIL T6 (SD CRC-16): expected err=4 ready=0, got err=%0d ready=%0d", err_code, card_ready);
+            $finish;
+        end
+        $display("[PASS] T6: Corrupted SD block CRC-16 detected (ERR_READ=4, card_ready=0)!");
+
+        // ---- TEST 7: SDSC (CCS=0) Byte-Addressed Read (start_lba=2048 -> arg=2048<<9) ----
+        card_is_sdhc = 1'b0;
+        acmd41_tries = 0;
+        repeat (5) @(posedge clk);
+        @(posedge clk); init_start = 1'b1;
+        @(posedge clk); init_start = 1'b0;
+        @(posedge done);
+        if (err_code !== 3'd0 || card_ready !== 1'b1 || card_sdhc !== 1'b0) begin
+            $display("FAIL T7a (SDSC init): err=%0d ready=%0d sdhc=%0d", err_code, card_ready, card_sdhc);
+            $finish;
+        end
+        got_cnt = 0; stop_at_bytes = 512; read_stop = 1'b0; start_lba = 32'd2048;
+        repeat (5) @(posedge clk);
+        @(posedge clk); read_start = 1'b1;
+        @(posedge clk); read_start = 1'b0;
+        @(posedge done);
+        read_stop = 1'b0;
+        if (err_code !== 3'd0 || got_cnt !== 512 || got_buf[0] !== "F" || got_buf[7] !== "4") begin
+            $display("FAIL T7b (SDSC byte read): err=%0d got_cnt=%0d b0=%02x", err_code, got_cnt, got_buf[0]);
+            $finish;
+        end
+        $display("[PASS] T7: SDSC (CCS=0) byte-addressed CMD18 @ LBA 2048 OK!");
+
+        $display("ALL 7 SD_DDR_LOADER TESTS PASSED!");
         $finish;
     end
 endmodule

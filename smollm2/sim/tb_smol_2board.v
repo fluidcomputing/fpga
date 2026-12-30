@@ -40,8 +40,13 @@ module tb_smol_2board;
 
     integer li;
     initial begin
+`ifdef SYNTH_SIM_DATA
+        $readmemh("sim/build/sim_data/l0_nf4_beats.hex",    mem_l0);
+        $readmemh("sim/build/sim_data/wte16_nf4_beats.hex", mem_wte, 0, 305);
+`else
         $readmemh("smollm2/sim/sim_data/l0_nf4_beats.hex",    mem_l0);
         $readmemh("smollm2/sim/sim_data/wte16_nf4_beats.hex", mem_wte, 0, 305);
+`endif
         for (li = 0; li < 918; li = li + 1) mem_wte[306 + li] = 128'd0;
         for (li = 0; li < 6144; li = li + 1) begin
             mem_kvk_r[li] = 128'd0; mem_kvv_r[li] = 128'd0;
@@ -58,6 +63,8 @@ module tb_smol_2board;
     reg  [1:0] tp_mode0 = 2'd0, tp_mode1 = 2'd0;
     reg        tp_rst0  = 1'b0, tp_rst1  = 1'b0;
     reg        inject_bitflip = 1'b0;
+    reg        inject_peer_en = 1'b0;
+    reg  [7:0] inject_peer_wire = 8'd0;
     wire [7:0] tx_out0, tx_out1;
     assign pmod0[3:0] = (tp_mode0 == 2'd1) ? tx_out0[3:0] : ((tp_mode1 == 2'd1) ? tx_out1[3:0] : 4'b0000);
     assign pmod1[3:0] = (tp_mode0 == 2'd1) ? tx_out0[7:4] : ((tp_mode1 == 2'd1) ? tx_out1[7:4] : 4'b0000);
@@ -65,7 +72,7 @@ module tb_smol_2board;
     assign pmod1[7:4] = (tp_mode0 == 2'd2) ? tx_out0[7:4] : ((tp_mode1 == 2'd2) ? tx_out1[7:4] : 4'b0000);
     wire [7:0] rx_in0 = (tp_mode0 == 2'd1) ? {pmod1[7:4], pmod0[7:4]} : ((tp_mode0 == 2'd2) ? {pmod1[3:0], pmod0[3:0]} : 8'd0);
     wire [7:0] rx_in1_raw = (tp_mode1 == 2'd1) ? {pmod1[7:4], pmod0[7:4]} : ((tp_mode1 == 2'd2) ? {pmod1[3:0], pmod0[3:0]} : 8'd0);
-    wire [7:0] rx_in1 = rx_in1_raw ^ {3'd0, inject_bitflip, 4'd0};
+    wire [7:0] rx_in1 = inject_peer_en ? inject_peer_wire : (rx_in1_raw ^ {3'd0, inject_bitflip, 4'd0});
 
     // ---- Behavioral DDR3MI #Ref (1-Board Standalone Reference, TP_ONLY=0) ----
     wire [2:0]   cmd_r; wire cmd_en_r, wr_en_r, wr_end_r; wire [26:0] addr_r; wire [127:0] wdata_r; wire [15:0] wmask_r;
@@ -158,11 +165,14 @@ module tb_smol_2board;
     endfunction
 
     integer p1i;
+    integer ddr1_cmd_cnt = 0;
     always @(posedge clk1) begin
         if (rst) begin
             rvalid1 <= 1'b0; rdata1 <= 128'd0;
+            ddr1_cmd_cnt <= 0;
             for (p1i = 0; p1i < 8; p1i = p1i + 1) begin rpipe1_v[p1i] <= 1'b0; rpipe1_d[p1i] <= 128'd0; end
         end else begin
+            if (cmd_en1) ddr1_cmd_cnt <= ddr1_cmd_cnt + 1;
             if (cmd_en1 && cmd1 == 3'b000 && wr_en1) begin
                 if (beat1 >= `BEAT_OFF_KV_K && beat1 < `BEAT_OFF_KV_K + 23'd6144) mem_kvk1[beat1 - `BEAT_OFF_KV_K] <= wdata1;
                 else if (beat1 >= `BEAT_OFF_KV_V && beat1 < `BEAT_OFF_KV_V + 23'd6144) mem_kvv1[beat1 - `BEAT_OFF_KV_V] <= wdata1;
@@ -468,10 +478,11 @@ module tb_smol_2board;
         $display("[2-Board TP  B1-win] tok=%0d logit=%0d | ref=(%0d, %0d)",
                  got0[`TOKEN_VALUE_LO +: 16], $signed(got0[`TOKEN_VALUE_LO + 32 +: 32]),
                  ref_lm_b1[15:0], $signed(ref_lm_b1[63:32]));
-        if (`GET_VALUE(got0) !== ref_lm_b1 || got0[`TOKEN_VALUE_LO +: 16] !== 16'd56) begin
-            $display("FAIL B1-win LM_HEAD: expected Board 1 u_lin1 tok=56!");
+        if (`GET_VALUE(got0) !== ref_lm_b1 || got0[`TOKEN_VALUE_LO +: 16] < 16'd48) begin
+            $display("FAIL B1-win LM_HEAD: expected Board 1 u_lin1 shard [48..63], got %0d (ref %0d)!",
+                     got0[`TOKEN_VALUE_LO +: 16], ref_lm_b1[15:0]);
             errs = errs + 1;
-        end else $display("  PASS B1-win LM_HEAD: Board 1 u_lin1 won tok=56 via 256b PE_LINK tunnel BIT-EXACT!");
+        end else $display("  PASS B1-win LM_HEAD: Board 1 u_lin1 won tok=%0d via 256b PE_LINK tunnel BIT-EXACT!", got0[`TOKEN_VALUE_LO +: 16]);
 
         // --- 2-Board TEST 4: skip_lm=1 Prefill back-to-back (flags=0x03 then 0x02) ---
         push0({`PE_ID_EMBED, 8'd0, `TTYPE_UINT64, 8'd7, 8'h03, 16'd0, 64'd57, cap0[127:32], 16'd1, cap0[15:0]});
@@ -524,13 +535,19 @@ module tb_smol_2board;
             errs = errs + 1;
         end else $display("  PASS TEST 6: Live 2-Board undersized (0x03) + forged (0x01) rejected & idle!");
 
-        // --- 2-Board TEST 7: Board 1 Local Cap Fault -> 256-Bit TTYPE_ERROR Tunnel Back to Board 0! ---
-        // Re-mint valid R|W|X on Board 0, clear Board 1's local cap -> Board 1 MUST reject & abort Board 0!
+        // --- 2-Board TEST 7: Board 1 Local Partition Narrower -> 256-Bit TTYPE_ERROR Tunnel Back to Board 0! ---
+        // Re-mint valid full R|W|X on Board 0, replace BOTH slots in Board 1's u_capmint with narrow [0, 4096) ->
+        // Board 1's link_lookup_sealed MUST reject Board 0's [0, 4903936) cap (0x01) & abort Board 0!
         push0({`PE_ID_CAPMINT, 8'd0, `TTYPE_UINT64, 8'd14, 8'd0, 16'd0, 64'd0, 128'd0});
         push0({`PE_ID_CAPMINT, 8'd1, `TTYPE_UINT64, 8'd14, 8'd0, 16'd0, {41'd0, `TENSOR_SLOT_BEATS}, 128'd0});
         push0({`PE_ID_CAPMINT, 8'd2, `TTYPE_UINT64, 8'd14, 8'd0, 16'd0, {56'd0, `CAP_RIGHT_READ|`CAP_RIGHT_WRITE|`CAP_RIGHT_EXEC}, 128'd0});
         wait0(500); cap0 = got0;
-        in_tok1 = 256'd0; // Revoke Board 1's local capability!
+        repeat (2) begin
+            push1({`PE_ID_CAPMINT, 8'd0, `TTYPE_UINT64, 8'd14, 8'd0, 16'd0, 64'd0, 128'd0});
+            push1({`PE_ID_CAPMINT, 8'd1, `TTYPE_UINT64, 8'd14, 8'd0, 16'd0, 64'd4096, 128'd0});
+            push1({`PE_ID_CAPMINT, 8'd2, `TTYPE_UINT64, 8'd14, 8'd0, 16'd0, {56'd0, `CAP_RIGHT_READ|`CAP_RIGHT_WRITE|`CAP_RIGHT_EXEC}, 128'd0});
+            wait1(500);
+        end
         repeat (5) @(posedge clk1);
         push0({`PE_ID_EMBED, 8'd0, `TTYPE_UINT64, 8'd15, 8'h01, 16'd0, 64'd57, cap0[127:32], 16'd1, cap0[15:0]});
         wait0(200000);
@@ -540,36 +557,153 @@ module tb_smol_2board;
                      `GET_TYPE(got0), `GET_VALUE(got0), busy0, busy1,
                      dut0.rtr_busy, dut0.b_link, dut0.b_emb, dut0.b_norm, dut0.b_lin0, dut0.b_lin1, dut0.b_rope, dut0.b_attn, dut0.b_sw, dut0.b_add);
             errs = errs + 1;
-        end else $display("  PASS TEST 7: Board 1 local fault (0x01) tunnelled 256b TTYPE_ERROR & aborted Board 0 cleanly!");
+        end else $display("  PASS TEST 7: Board 1 local cap mismatch (0x01) tunnelled 256b TTYPE_ERROR & aborted Board 0 cleanly!");
 
         // --- 2-Board TEST 8: Post-Fault Recovery (NO tp_rst needed!) -> 100% Bit-Exact Inference ---
+        push1({`PE_ID_CAPMINT, 8'd0, `TTYPE_UINT64, 8'd15, 8'd0, 16'd0, 64'd0, 128'd0});
+        push1({`PE_ID_CAPMINT, 8'd1, `TTYPE_UINT64, 8'd15, 8'd0, 16'd0, {41'd0, `TENSOR_SLOT_BEATS}, 128'd0});
+        push1({`PE_ID_CAPMINT, 8'd2, `TTYPE_UINT64, 8'd15, 8'd0, 16'd0, {56'd0, `CAP_RIGHT_READ|`CAP_RIGHT_WRITE|`CAP_RIGHT_EXEC}, 128'd0});
+        wait1(500); cap1 = got1;
         in_tok1 = {128'd0, cap1[127:32], 16'd1, cap1[15:0]};
         repeat (10) @(posedge clk1);
         push0({`PE_ID_EMBED, 8'd0, `TTYPE_UINT64, 8'd16, 8'h01, 16'd0, 64'd57, cap0[127:32], 16'd1, cap0[15:0]});
         wait0(500000);
-        if (`GET_VALUE(got0) !== ref_lm_b1 || got0[`TOKEN_VALUE_LO +: 16] !== 16'd56) begin
+        if (`GET_VALUE(got0) !== ref_lm_b1 || got0[`TOKEN_VALUE_LO +: 16] < 16'd48) begin
             $display("FAIL TEST 8 (post-fault 2-board recovery): got (%0d,%0d) exp (%0d,%0d)",
                      got0[`TOKEN_VALUE_LO +: 16], $signed(got0[`TOKEN_VALUE_LO + 32 +: 32]),
                      ref_lm_b1[15:0], $signed(ref_lm_b1[63:32]));
             errs = errs + 1;
-        end else $display("  PASS TEST 8: Post-fault 2-Board full recovery 100%% BIT-EXACT (tok=56, zero desync)!");
+        end else $display("  PASS TEST 8: Post-fault 2-Board full recovery 100%% BIT-EXACT (tok=%0d, zero desync)!", got0[`TOKEN_VALUE_LO +: 16]);
 
-        // --- 2-Board TEST 9: Hardware CRC-5 Single-Bit-Flip Detection on PMOD1 Wire! ---
+        // --- 2-Board TEST 9: CRC-16 Wire Bit-Flip Detection + Automatic Go-Back-N Retransmit Recovery! ---
         if (dut0.link_err_sticky || dut1.link_err_sticky) begin
             $display("FAIL TEST 9a: unexpected link_err_sticky before fault injection (b0=%b b1=%b)",
                      dut0.link_err_sticky, dut1.link_err_sticky);
             errs = errs + 1;
         end
-        inject_bitflip = 1'b1;
         push0({`PE_ID_EMBED, 8'd0, `TTYPE_UINT64, 8'd17, 8'h01, 16'd0, 64'd57, cap0[127:32], 16'd1, cap0[15:0]});
-        repeat (500) @(posedge clk0);
+        // Wait specifically for a live DATA frame on Board 0 -> Board 1, flip 1 bit on symbol 3, then clear!
+        while (!(dut0.u_link.tx_busy && !dut0.u_link.tx_is_ctrl_r && (dut0.u_link.tx_sym == 4'd3))) @(posedge clk0);
+        inject_bitflip = 1'b1;
+        while (dut1.u_link.rx_sym != 4'd4) @(posedge clk1);
         inject_bitflip = 1'b0;
-        if (!dut1.link_err_sticky) begin
-            $display("FAIL TEST 9b: CRC-5 failed to detect single-bit flip on PMOD1 wire!");
+        // Must detect via CRC-16, automatically NAK + Go-Back-N retransmit, and finish 100% BIT-EXACT!
+        wait0(600000);
+        if (!dut1.link_err_sticky || `GET_VALUE(got0) !== ref_lm_b1 || got0[`TOKEN_VALUE_LO +: 16] < 16'd48) begin
+            $display("FAIL TEST 9 (CRC-16 + Go-Back-N retransmit): link_err=%b got=(%0d,%0d) exp=(%0d,%0d)",
+                     dut1.link_err_sticky, got0[`TOKEN_VALUE_LO +: 16], $signed(got0[`TOKEN_VALUE_LO + 32 +: 32]),
+                     ref_lm_b1[15:0], $signed(ref_lm_b1[63:32]));
             errs = errs + 1;
-        end else $display("  PASS TEST 9: Hardware CRC-5 detected single-bit wire flip & discarded corrupted frame!");
+        end else $display("  PASS TEST 9: CRC-16 caught wire bit-flip & Go-Back-N auto-retransmitted -> 100%% BIT-EXACT (tok=%0d)!", got0[`TOKEN_VALUE_LO +: 16]);
 
-        if (errs == 0) $display("\n=== ALL 9 2-BOARD FULL-FLUID-FIDELITY TESTS PASSED (0 ERRORS, 100%% BIT-EXACT)! ===");
+        // --- 2-Board TEST 10: Adversarial Malicious Peer Wire Injection (PID 2, RWX, [0, 8M) while host_cap_sealed==1!) ---
+        begin : t10_peer_forge
+            reg [7:0]  f_tag;
+            reg [63:0] f_data;
+            reg [9:0]  f_hdr;
+            reg [2:0]  f_seq;
+            reg [15:0] f_crc;
+            reg [6:0]  f_sym;
+            reg        f_tog;
+            integer    w_idx, s_idx, ddr1_before;
+            reg [`TOKEN_WIDTH-1:0] evil_tok;
+
+            // Ensure Board 1's local host_cap_sealed == 1 (old bug would blindly stamp this onto evil_tok!)
+            in_tok1 = {128'd0, cap1[127:32], 16'd1, cap1[15:0]};
+            repeat (100) @(posedge clk1);
+            if (!dut1.host_cap_sealed) begin
+                $display("FAIL TEST 10 precheck: expected dut1.host_cap_sealed==1");
+                errs = errs + 1;
+            end
+            ddr1_before = ddr1_cmd_cnt;
+            evil_tok = {
+                `PE_ID_EMBED, 8'd0, `TTYPE_UINT64, 8'd18, 8'h01, 16'd0, 64'd57,
+                8'h01, 8'h07, 32'd0, 32'd8388608, 16'd2, 16'd2, 16'hBEEF
+            };
+            inject_peer_en   = 1'b1;
+            f_tog            = dut1.u_link.rx_tog_stab;
+            inject_peer_wire = {7'd0, f_tog};
+            repeat (60) @(posedge clk0); // clean idle gap so Board 1 is synced
+            f_seq = dut1.u_link.rx_expect_seq;
+            for (w_idx = 0; w_idx < 4; w_idx = w_idx + 1) begin
+                f_tag  = 8'hFC + w_idx[7:0];
+                f_data = (w_idx == 0) ? evil_tok[ 63:  0] :
+                         (w_idx == 1) ? evil_tok[127: 64] :
+                         (w_idx == 2) ? evil_tok[191:128] : evil_tok[255:192];
+                f_hdr  = {1'b0, 1'b0, 1'b0, 3'd0, f_seq, 1'b0};
+                f_crc  = 16'hFFFF;
+                for (s_idx = 0; s_idx < 14; s_idx = s_idx + 1) begin
+                    case (s_idx)
+                        0:  f_sym = f_hdr[6:0];
+                        1:  f_sym = {f_data[3:0], f_hdr[9:7]};
+                        2:  f_sym = f_data[10:4];
+                        3:  f_sym = f_data[17:11];
+                        4:  f_sym = f_data[24:18];
+                        5:  f_sym = f_data[31:25];
+                        6:  f_sym = {f_data[38:36], f_data[35:32]};
+                        7:  f_sym = f_data[45:39];
+                        8:  f_sym = f_data[52:46];
+                        9:  f_sym = f_data[59:53];
+                        10: f_sym = {f_tag[2:0], f_data[63:60]};
+                        11: begin
+                            f_crc = dut1.u_link.crc16_bit(dut1.u_link.crc16_step2(dut1.u_link.crc16_step2(f_crc, f_tag[4:3]), f_tag[6:5]), f_tag[7]);
+                            f_sym = {f_crc[1:0], f_tag[7:3]};
+                        end
+                        12: f_sym = f_crc[8:2];
+                        default: f_sym = f_crc[15:9];
+                    endcase
+                    if (s_idx < 11)
+                        f_crc = dut1.u_link.crc16_bit(dut1.u_link.crc16_step2(dut1.u_link.crc16_step2(dut1.u_link.crc16_step2(f_crc, f_sym[1:0]), f_sym[3:2]), f_sym[5:4]), f_sym[6]);
+                    inject_peer_wire = {f_sym, f_tog};
+                    repeat (6) @(posedge clk0);
+                    f_tog = !f_tog;
+                    inject_peer_wire = {f_sym, f_tog};
+                    repeat (6) @(posedge clk0);
+                end
+                f_seq = f_seq + 3'd1;
+            end
+            inject_peer_en = 1'b0;
+            // Board 1 MUST reject evil_tok with TTYPE_ERROR (0x01) -> tunnel error back to Board 0 & issue 0 DDR3 cmds!
+            wait0(50000);
+            repeat (4000) @(posedge clk0);
+            if (`GET_TYPE(got0) !== `TTYPE_ERROR || `GET_VALUE(got0) !== `ERR_INVALID_CAP ||
+                (ddr1_cmd_cnt != ddr1_before) || busy1) begin
+                $display("FAIL TEST 10 (peer PID-2 forge): type=%02x val=%0d ddr1_delta=%0d busy1=%b",
+                         `GET_TYPE(got0), `GET_VALUE(got0), ddr1_cmd_cnt - ddr1_before, busy1);
+                errs = errs + 1;
+            end else begin
+                $display("  PASS TEST 10: Tampered peer PID-2 RWX [0,8M) blocked despite host_cap_sealed==1 (0x01, 0 DDR3 cmds)!");
+            end
+            // Cleanly realign link sequence numbers after raw injection test
+            tp_rst0 = 1'b1; tp_rst1 = 1'b1;
+            repeat (10) @(posedge clk0);
+            tp_rst0 = 1'b0; tp_rst1 = 1'b0;
+            repeat (100) @(posedge clk0);
+        end
+
+        // --- 2-Board TEST 11: Mid-Frame Reset Resync (Finding #2: 0 garbage accepted + auto-recovery without re-arming B0!) ---
+        begin : t11_midframe_rst
+            integer rx_frames_before;
+            // Start a real 2-board inference on Board 0, then reset ONLY Board 1 mid-frame!
+            push0({`PE_ID_EMBED, 8'd0, `TTYPE_UINT64, 8'd19, 8'h01, 16'd0, 64'd57, cap0[127:32], 16'd1, cap0[15:0]});
+            while (!(dut0.u_link.tx_busy && (dut0.u_link.tx_sym == 4'd5))) @(posedge clk0);
+            tp_rst1 = 1'b1;
+            repeat (12) @(posedge clk1);
+            tp_rst1 = 1'b0;
+            // Wait for Board 1 to drop misaligned symbols, catch Board 0's periodic/NAK idle gap, resync & complete!
+            // (Board 1's CTRL_SYNC realigns Board 0's seq & triggers Go-Back-N resend of the INFER tunnel!)
+            wait0(800000);
+            if (`GET_VALUE(got0) !== ref_lm_b1 || got0[`TOKEN_VALUE_LO +: 16] < 16'd48) begin
+                $display("FAIL TEST 11 (mid-frame reset resync): got=(%0d,%0d) exp=(%0d,%0d) b1_synced=%b",
+                         got0[`TOKEN_VALUE_LO +: 16], $signed(got0[`TOKEN_VALUE_LO + 32 +: 32]),
+                         ref_lm_b1[15:0], $signed(ref_lm_b1[63:32]), dut1.u_link.rx_synced);
+                errs = errs + 1;
+            end else begin
+                $display("  PASS TEST 11: Mid-frame Board 1 reset auto-resynced via idle-gap + CTRL_SYNC -> 100%% BIT-EXACT (tok=%0d)!", got0[`TOKEN_VALUE_LO +: 16]);
+            end
+        end
+
+        if (errs == 0) $display("\n=== ALL 11 2-BOARD FULL-FLUID-FIDELITY TESTS PASSED (0 ERRORS, 100%% BIT-EXACT)! ===");
         else           $display("\n=== FAILED (%0d errors) ===", errs);
         $finish;
     end

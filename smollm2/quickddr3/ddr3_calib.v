@@ -1,6 +1,10 @@
 // =============================================================================
 // Vendor-Independent DDR3 JEDEC Initialization & Per-Lane MPR Eye Calibration
 // =============================================================================
+// NOTICE OF MODIFICATIONS (Apache License 2.0, Section 4(b)):
+//   Modified from upstream nand2mario/quickddr3 for fluidcomputing/fpga (2026-12-30):
+//     1. Corrected MR1 comment (`15'h0004` selects RTT_NOM = RZQ/4 = 60 Ohm, not RZQ/6).
+// =============================================================================
 // Runs on clk_x1 (1:4 controller clock):
 //   1. Full JEDEC POR: 210 us RST#=0, 510 us CKE=0, tXPR, MR2->MR3->MR1->MR0
 //      (CL=6, CWL=5, BL8, RZQ/6 RTT_NOM & DIC), ZQCL, tDLLK (512 tCK)
@@ -65,12 +69,12 @@ module ddr3_calib #(
                                      ((IDLY_MAX_TAP <= 127) ? 17'd300 : 17'd8) :
                                      IDLY_WAIT_CYC[16:0];
 
-    // MR0..MR3 values (CL=6, CWL=5, BL8 fixed, DLL reset, WR=6, RTT_NOM=RZQ/6)
+    // MR0..MR3 values (CL=6, CWL=5, BL8 fixed, DLL reset, WR=6, RTT_NOM=RZQ/4 = 60 Ohm)
     // Sliced from 15-bit constants so ROW_BITS=13 (1Gb) never creates zero-width replication.
     localparam [14:0] MR2_FULL  = 15'h0000;
     localparam [14:0] MR3_FULL  = 15'h0000;
     localparam [14:0] MR3_MPRF  = 15'h0004;
-    localparam [14:0] MR1_FULL  = 15'h0004; // RTT_NOM=RZQ/6
+    localparam [14:0] MR1_FULL  = 15'h0004; // DLL enable, RTT_NOM=RZQ/4 (60 Ohm, A2=1)
     localparam [14:0] MR0_FULL  = 15'h0520; // BL8, CL=6, DLL_RST=1, WR=6
     localparam [14:0] ZQCL_FULL = 15'h0400; // A10=1
 

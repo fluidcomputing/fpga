@@ -181,6 +181,8 @@ module fluid_reactive_fabric #(
         .out_cap_sealed     (cap_out_seal),
         .ingress_caller_pid (HOST_CALLER_PID),
         .lookup_tok         (host_stamped_tok),
+        .lookup_is_link     (1'b0),
+        .link_caller_pid    (16'd0),
         .lookup_sealed      (host_lookup_sealed),
         .dbg_busy           (cap_busy),
         .dbg_cap_err        (dbg_cap_err)

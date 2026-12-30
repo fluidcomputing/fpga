@@ -128,7 +128,7 @@ module pe_boot #(
                 o_port   = 8'd1;         // SD_OP_STREAM_DDR (capability-enforced!)
                 o_flags  = 8'h80;        // bit 7 = reply to PE_ID_BOOT
                 o_seq    = 16'd0;        // ddr_base = 0
-                o_val    = {6'd0, (graph_valid && (boot_lfsr8 != 8'd0)), 1'b1, boot_lfsr8, 1'b0, boot_beats, 8'd0, w_lba_r};
+                o_val    = {6'd0, 1'b1, 1'b1, boot_lfsr8, 1'b0, boot_beats, 8'd0, w_lba_r};
                 o_sealed = cap_sealed_r;
             end
             S_EMIT_SINK: begin
@@ -235,11 +235,21 @@ module pe_boot #(
                             out_is_err_r    <= 1'b1;
                             out_host_sink_r <= !is_auto_boot;
                             state           <= S_EMIT_SINK;
+                        end else if (!in_token[`TOKEN_FLAGS_LO]) begin
+                            // Missing or corrupt FLUIDGR1 header / failed IEEE CRC-32: abort boot (never skip verification!)
+                            graph_valid     <= 1'b0;
+                            boot_n_edges    <= 8'd0;
+                            boot_beats      <= 23'd0;
+                            boot_lfsr8      <= 8'd0;
+                            boot_status     <= {1'b1, 3'd0, `SD_STAT_CRC};
+                            out_is_err_r    <= 1'b1;
+                            out_host_sink_r <= !is_auto_boot;
+                            state           <= S_EMIT_SINK;
                         end else begin
-                            graph_valid  <= in_token[`TOKEN_FLAGS_LO];
-                            boot_beats   <= in_token[`TOKEN_FLAGS_LO] ? in_token[`TOKEN_VALUE_LO + 22 : `TOKEN_VALUE_LO +  0] : 23'd4473648;
-                            boot_lfsr8   <= in_token[`TOKEN_FLAGS_LO] ? in_token[`TOKEN_VALUE_LO + 47 : `TOKEN_VALUE_LO + 40] : 8'd0;
-                            boot_n_edges <= in_token[`TOKEN_FLAGS_LO] ? in_token[`TOKEN_VALUE_LO + 55 : `TOKEN_VALUE_LO + 48] : 8'd0;
+                            graph_valid  <= 1'b1;
+                            boot_beats   <= in_token[`TOKEN_VALUE_LO + 22 : `TOKEN_VALUE_LO +  0];
+                            boot_lfsr8   <= in_token[`TOKEN_VALUE_LO + 47 : `TOKEN_VALUE_LO + 40];
+                            boot_n_edges <= in_token[`TOKEN_VALUE_LO + 55 : `TOKEN_VALUE_LO + 48];
                             if (skip_mint_out) begin
                                 state <= S_SEND_DMA;
                             end else begin

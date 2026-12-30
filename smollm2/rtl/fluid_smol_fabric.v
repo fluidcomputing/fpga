@@ -352,7 +352,8 @@ module fluid_smol_fabric #(
     wire                    ctrl_gnt_cap  = capmint_out_valid;
     wire                    ctrl_gnt_sdio = !capmint_out_valid && sdio_out_v;
     wire                    ctrl_gnt_boot = !capmint_out_valid && !sdio_out_v && boot_out_v;
-    wire                    ctrl_gnt_host = !capmint_out_valid && !sdio_out_v && !boot_out_v && host_in_valid && host_to_ctrl;
+    wire                    link_cap_chk_r;
+    wire                    ctrl_gnt_host = !link_cap_chk_r && !capmint_out_valid && !sdio_out_v && !boot_out_v && host_in_valid && host_to_ctrl;
 
     // Zero-4:1-star canonical 256-bit control-plane channels (each consumer gets only its actual 2:1 inputs!)
     wire [127:0]            cap_sd_hdr    = ctrl_gnt_boot ? boot_out_tok[255:128] : host_in_tok_auth[255:128];
@@ -454,10 +455,12 @@ module fluid_smol_fabric #(
     wire link_tun_rx_r1_err = (tp_mode == 2'd2) && link_tun_rx_v && link_tun_rx_is_err && !link_tun_rx_dup;
     wire link_tun_rx_use    = link_tun_rx_v && !link_tun_rx_dup && !link_tun_rx_r1_err;
 
-    reg  [1:0] in0_lock_r; // 2'b00=idle, 2'b01=host_in, 2'b10=link_tun_rx
+    reg  [1:0] in0_lock_r; // 2'b00=idle, 2'b01=host_in, 2'b10=link_tun_rx, 2'b11=link_cap_chk settle
+    assign link_cap_chk_r = (in0_lock_r == 2'b11);
     (* syn_preserve = 1 *) reg in0_valid_r;    // dedicated 1-FF r_in_valids[0] (cuts fanout 260->2, -2.5 ns!)
     (* syn_preserve = 1 *) reg in0_sel_dst_r;  // dedicated 1-FF dest-mux sel (16 loads!)
     (* syn_preserve = 1 *) reg in0_sel_port_r; // dedicated 1-FF port-mux sel (8 loads!)
+    reg        in0_sealed_r;   // dedicated 1-FF authenticated provenance bit (host vs link independently validated!)
     reg        suppress_err_echo_r;
     reg        r1_sink_drop_r;
     reg        link_err_flush_v;
@@ -467,17 +470,25 @@ module fluid_smol_fabric #(
     reg  [3:0] link_err_tx_code;
     reg  [3:0] rtr_err_code_r, dir_err_code_r;
 
-    wire host_enter_rtr   = (in0_lock_r == 2'b00) && !link_tun_rx_use &&
+    // Hardware-pin link ingress caller_pid (never trust peer wire caller_pid[31:16]!)
+    wire [`TOKEN_WIDTH-1:0] link_tun_rx_tok_auth = {
+        link_tun_rx_tok[255:32],
+        host_caller_pid,
+        link_tun_rx_tok[15:0]
+    };
+    wire b_sdio;
+    wire host_busy_cap    = (host_in_valid && host_to_ctrl) || b_sdio || ((ENABLE_HOST_DDR != 0) && host_ddr_valid);
+    wire link_enter_cap   = link_tun_rx_use && !host_busy_cap;
+    wire host_enter_rtr   = (in0_lock_r == 2'b00) && !link_enter_cap &&
                             host_in_valid && !host_to_ctrl;
 
     assign `R_IN_TOK(0)    = {
-        in0_sel_dst_r  ? link_tun_rx_tok[255:240] : host_in_tok_auth[255:240],
-        in0_sel_port_r ? link_tun_rx_tok[239:232] : host_in_tok_auth[239:232],
-        (in0_lock_r == 2'b10) ? link_tun_rx_tok[231:0] : host_in_tok_auth[231:0]
+        in0_sel_dst_r  ? link_tun_rx_tok_auth[255:240] : host_in_tok_auth[255:240],
+        in0_sel_port_r ? link_tun_rx_tok_auth[239:232] : host_in_tok_auth[239:232],
+        (in0_lock_r == 2'b10) ? link_tun_rx_tok_auth[231:0] : host_in_tok_auth[231:0]
     };
     assign r_in_valids[0]  = in0_valid_r;
-    assign r_in_sealed[0]  = (in0_lock_r == 2'b10) ? (link_tun_rx_is_err ? 1'b0 : host_cap_sealed)
-                                                   : host_cap_sealed;
+    assign r_in_sealed[0]  = in0_sealed_r;
     assign link_tun_rx_rdy = link_tun_rx_dup || link_tun_rx_r1_err || ((in0_lock_r == 2'b10) && r_in_readys[0]);
 
     wire host_ctrl_ready   = ctrl_gnt_host && (host_to_capmint ? capmint_in_ready :
@@ -581,6 +592,7 @@ module fluid_smol_fabric #(
             in0_valid_r         <= 1'b0;
             in0_sel_dst_r       <= 1'b0;
             in0_sel_port_r      <= 1'b0;
+            in0_sealed_r        <= 1'b0;
             killed_req_v        <= 1'b0;
             killed_req_id       <= 8'd0;
             rope_killed_r       <= 1'b0;
@@ -588,27 +600,32 @@ module fluid_smol_fabric #(
             sw_killed_r         <= 1'b0;
             fres_p0_killed_r    <= 1'b0;
         end else begin
-            // Atomic Input-0 lock (host_in vs link_tun_rx)
+            // Atomic Input-0 lock (host_in vs link_tun_rx, with 1-cycle registered link cap check via shared u_capmint!)
             if (in0_lock_r == 2'b00) begin
-                if (link_tun_rx_use) begin
-                    in0_lock_r     <= 2'b10;
-                    in0_valid_r    <= 1'b1;
-                    in0_sel_dst_r  <= 1'b1;
-                    in0_sel_port_r <= 1'b1;
-                    if (link_tun_rx_is_err)
-                        suppress_err_echo_r <= 1'b1;
+                if (link_enter_cap) begin
+                    in0_lock_r <= 2'b11;
                 end else if (host_enter_rtr) begin
                     in0_lock_r          <= 2'b01;
                     in0_valid_r         <= 1'b1;
                     in0_sel_dst_r       <= 1'b0;
                     in0_sel_port_r      <= 1'b0;
+                    in0_sealed_r        <= host_cap_sealed;
                     suppress_err_echo_r <= 1'b0;
                 end
+            end else if (in0_lock_r == 2'b11) begin
+                in0_lock_r     <= 2'b10;
+                in0_valid_r    <= 1'b1;
+                in0_sel_dst_r  <= 1'b1;
+                in0_sel_port_r <= 1'b1;
+                in0_sealed_r   <= link_tun_rx_is_err ? 1'b0 : cap_lookup_hit;
+                if (link_tun_rx_is_err)
+                    suppress_err_echo_r <= 1'b1;
             end else if (r_in_readys[0]) begin
                 in0_lock_r     <= 2'b00;
                 in0_valid_r    <= 1'b0;
                 in0_sel_dst_r  <= 1'b0;
                 in0_sel_port_r <= 1'b0;
+                in0_sealed_r   <= 1'b0;
             end
 
             // Capture router TTYPE_ERROR code as it delivers to PE_SINK
@@ -816,14 +833,15 @@ module fluid_smol_fabric #(
     // =========================================================================
     // 4. Instantiate ALL 13 Canonical 256-Bit Autonomous FLUID PEs!
     // =========================================================================
-    wire b_mint, b_sdio, b_emb, b_fres, b_norm, b_fqkv, b_lin0, b_lin1, b_rope, b_attn, b_sw, b_add;
+    wire b_mint, b_emb, b_fres, b_norm, b_fqkv, b_lin0, b_lin1, b_rope, b_attn, b_sw, b_add;
     wire m_lin0, m_lin1, lin0_sub, s_lin0, s_lin1, lm_lin0, lm_lin1;
     wire e_mint, e_sdio, e_emb, e_fres, e_norm, e_fqkv, e_lin0, e_lin1, e_rope, e_attn, e_sw, e_add;
 
-    wire [`TOKEN_WIDTH-1:0] cap_lookup_tok = (ENABLE_HOST_DDR == 0 || !host_ddr_valid) ? host_in_tok_auth : host_ddr_cap_auth;
+    wire [`TOKEN_WIDTH-1:0] host_lookup_tok = (ENABLE_HOST_DDR == 0 || !host_ddr_valid) ? host_in_tok_auth : host_ddr_cap_auth;
+    wire [`TOKEN_WIDTH-1:0] cap_lookup_tok  = link_cap_chk_r ? link_tun_rx_tok_auth : host_lookup_tok;
     wire                    cap_lookup_hit;
-    assign host_cap_sealed = cap_lookup_hit;
-    assign host_ddr_sealed = cap_lookup_hit;
+    assign host_cap_sealed = !link_cap_chk_r && cap_lookup_hit;
+    assign host_ddr_sealed = !link_cap_chk_r && cap_lookup_hit;
 
     // 0a. pe_capmint (0xB000, canonical 256-bit Hardware Root-of-Trust — on shared ctrl_bus_tok!)
     wire [15:0] capmint_in_pid = ctrl_gnt_boot ? 16'd1 : host_caller_pid;
@@ -856,6 +874,8 @@ module fluid_smol_fabric #(
         .out_cap_sealed    (capmint_out_sealed),
         .ingress_caller_pid(capmint_in_pid),
         .lookup_tok        (cap_lookup_tok),
+        .lookup_is_link    (link_cap_chk_r),
+        .link_caller_pid   (host_caller_pid),
         .lookup_sealed     (cap_lookup_hit),
         .dbg_busy          (b_mint),
         .dbg_cap_err       (e_mint)
@@ -926,7 +946,7 @@ module fluid_smol_fabric #(
         .dbg_card_sdhc (boot_card_sdhc)
     );
 
-    // 0d. pe_link (0xC200, Phase 3 Full FLUID Fidelity PMOD0+PMOD1 7-bit + CRC-5 Link PE)
+    // 0d. pe_link (0xC200, Hardened Full-FLUID PMOD0+PMOD1 7-bit + 14-sym CRC-16 + Go-Back-N Link PE)
     pe_link #(
         .PE_ID      (`PE_ID_LINK),
         .TOG_PERIOD (12),

@@ -216,13 +216,17 @@ SD_STATUS_NAMES = {
     0x01: "CAP_ERR_INVALID_CAP",
     0x02: "CAP_ERR_NO_WRITE",
     0x03: "CAP_ERR_OUT_OF_BOUNDS",
+    0x0B: "ERR_BOOT_ACTIVE",
     0x0C: "CAP_ERR_PROC_MISMATCH",
+    0x0D: "ERR_DDR_CALIB_FAILED",
+    0x0E: "ERR_MODEL_UNVERIFIED",
     0x81: "SD_ERR_NOCARD",
     0x82: "SD_ERR_INIT",
     0x83: "SD_ERR_MAGIC",
     0x84: "SD_ERR_READ",
     0x85: "SD_ERR_CAP",
     0x86: "SD_ERR_CRC",
+    0x87: "DDR_ERR_CALIB",
     0xFF: "SD_PENDING",
 }
 
@@ -273,9 +277,12 @@ def fmt_telemetry(tag: str, t) -> str:
     ddr_mb = (ddr_beats * 16.0) / 1e6
     tx_kb = (link_tx_f * 9.0) / 1e3
     rx_kb = (link_rx_f * 9.0) / 1e3
+    tx_wkb = (link_tx_f * 12.25) / 1e3
+    rx_wkb = (link_rx_f * 12.25) / 1e3
     return (f"  [{tag}] hops={hops:,}, infer={inf_cyc:,} cyc | "
             f"DDR3={ddr_mb:.2f} MB/tok ({ddr_beats:,} beats, {bpc:.3f} b/cyc) | "
-            f"Link TX={link_tx_f:,}f ({tx_kb:.1f} KB), RX={link_rx_f:,}f ({rx_kb:.1f} KB)")
+            f"Link TX={link_tx_f:,}f ({tx_kb:.1f} KB payload / {tx_wkb:.1f} KB wire), "
+            f"RX={link_rx_f:,}f ({rx_kb:.1f} KB payload / {rx_wkb:.1f} KB wire)")
 
 
 def cmd_upload_header(ser: serial.Serial, target_base: int, beat_cnt: int):

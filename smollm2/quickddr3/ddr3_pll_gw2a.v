@@ -39,13 +39,9 @@ module ddr3_pll_gw2a #(
     output reg  phy_rst,     // IOLOGIC async reset (released while DHCEN stops HCLKs)
     output wire sys_rst      // clk_x1 synchronous reset for controller & user logic
 );
-    localparam integer IDIV_V  = (FREQ_MODE == 1) ? 0  :
-                                 (FREQ_MODE == 2) ? 0  :
-                                 (FREQ_MODE == 4) ? 1  : 2;  // /1 (297/324), /2 (337.5), /3 (360/396)
+    localparam integer IDIV_V  = (FREQ_MODE == 0) ? 2  : 0;  // /3 (396 MHz) or /1 (297/324 MHz)
     localparam integer FBDIV_V = (FREQ_MODE == 1) ? 10 :
-                                 (FREQ_MODE == 2) ? 11 :
-                                 (FREQ_MODE == 3) ? 39 :
-                                 (FREQ_MODE == 4) ? 24 : 43; // x11, x12, x40 (360/90), x25 (337.5/84.375), x44 (396/99)
+                                 (FREQ_MODE == 2) ? 11 : 43; // x11 (297), x12 (324), x44 (396)
     localparam integer ODIV_V  = 2;                          // VCO = 594 / 648 / 792 MHz
     localparam PSDA_STR        = (SIM_FAST || (FREQ_MODE == 1)) ? "0100" : "0000";
 
