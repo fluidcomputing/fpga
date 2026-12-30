@@ -1,7 +1,7 @@
-// FLUID-SmolLM2-135M Round-Robin Arbitrated 48x37 Multiply Service (smol_mul_service)
+// FLUID-SmolLM2-135M Round-Robin Arbitrated 48x37 Multiply Service (tensor_mul_service)
 // Parameterized N_PORTS (default 7: 0=RMSNORM, 1=LIN0, 2=LIN1, 3=LIN2, 4=ROPE, 5=ATTN, 6=SWIGLU)
 
-module smol_mul_service #(
+module tensor_mul_service #(
     parameter N_PORTS = 7
 )(
     input  wire                   clk,
@@ -60,7 +60,7 @@ module smol_mul_service #(
     wire      mul_pre_done;
     wire      mul_done;
 
-    smol_shared_mul u_mul (
+    tensor_shared_mul u_mul (
         .clk(clk), .rst(rst),
         .start(s0_v), .a(s0_a), .b(s0_b),
         .pre_done(mul_pre_done), .done(mul_done), .res(resp_res)

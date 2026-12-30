@@ -14,11 +14,11 @@
 //        - Tampered bound / rights -> BLOCKED (0x01, 0 DDR3 cmds)
 //        - Out-of-partition CapMint request -> BLOCKED (0x03)
 //        - Direct forged mid-graph injection into EVERY PE -> ALL BLOCKED (0 DDR3 cmds)
-//   5. Poison-free mid-graph error recovery (partial residual chunks in pe_smol_vec_add evicted cleanly!)
+//   5. Poison-free mid-graph error recovery (partial residual chunks in pe_vec_add evicted cleanly!)
 //   6. Strict UG290 DDR3MI protocol assertion under 30% pseudo-random stalls!
 
 `timescale 1ns/1ps
-`include "smol_defs.vh"
+`include "tensor_defs.vh"
 
 module tb_smol_canonical;
 
@@ -454,14 +454,14 @@ module tb_smol_canonical;
         $display("=== CANONICAL 256-BIT FLUID SMOLLM2-135M VERIFICATION ===");
 
         // 1. Hardware Root-of-Trust Capability Minting via pe_capmint (0xB000)
-        mint_cap(16'd1, 32'd0, {9'd0, `SMOL_SLOT_BEATS}, `CAP_RIGHT_READ | `CAP_RIGHT_WRITE | `CAP_RIGHT_EXEC);
+        mint_cap(16'd1, 32'd0, {9'd0, `TENSOR_SLOT_BEATS}, `CAP_RIGHT_READ | `CAP_RIGHT_WRITE | `CAP_RIGHT_EXEC);
         if (got_type !== `TTYPE_CAP_RESP) begin
             $display("FAIL: pe_capmint refused legitimate PID 1 mint!");
             $finish;
         end
         pid1_rwx_cap = got_tok;
 
-        mint_cap(16'd1, 32'd0, {9'd0, `SMOL_SLOT_BEATS}, `CAP_RIGHT_READ);
+        mint_cap(16'd1, 32'd0, {9'd0, `TENSOR_SLOT_BEATS}, `CAP_RIGHT_READ);
         pid1_ro_cap = got_tok;
         $display("PASS: Hardware pe_capmint (0xB000) minted sealed R|W|X cap for PID 1");
 
@@ -518,7 +518,7 @@ module tb_smol_canonical;
         // 3a: Self-certified caller=99, owner=99
         d_before = ddr_cmd_cnt;
         push_tok({`PE_ID_EMBED, 8'd0, `TTYPE_UINT64, 8'd10, 8'h01, 16'd0, 64'd1,
-                  8'h01, 8'h07, 32'd0, {9'd0, `SMOL_SLOT_BEATS}, 16'd99, 16'd99, 16'd0});
+                  8'h01, 8'h07, 32'd0, {9'd0, `TENSOR_SLOT_BEATS}, 16'd99, 16'd99, 16'd0});
         wait_out(500);
         expect_err_zero_ddr("S1: Self-certified caller=99/owner=99", `ERR_INVALID_CAP, d_before);
 
@@ -607,7 +607,7 @@ module tb_smol_canonical;
         push_tok({`PE_ID_VEC_ADD, 8'd0, `TTYPE_UINT64, 8'd28, 8'd0, 16'd0, 64'd0, 8'h01, 8'h07, 32'd0, 32'd5002240, 16'd99, 16'd99, 16'd0});
         wait_out(500); expect_err_zero_ddr("S6i: Forge -> pe_vec_add", `ERR_INVALID_CAP, d_before);
 
-        // 5. Poison-free mid-graph error eviction in pe_smol_vec_add!
+        // 5. Poison-free mid-graph error eviction in pe_vec_add!
         for (k = 0; k < 4; k = k + 1) begin
             push_tok({`PE_ID_VEC_ADD, 8'd0, `TTYPE_UINT64, 8'd55, 8'd0, k[15:0], 64'd1234,
                       pid1_rwx_cap[127:32], 16'd1, pid1_rwx_cap[15:0]});
@@ -618,16 +618,16 @@ module tb_smol_canonical;
         wait_out(500);
         repeat (5) @(posedge clk);
         if (dut.u_vec_add.has_p0) begin
-            $display("FAIL [S7]: pe_smol_vec_add remained poisoned after mid-graph error on req_id=55!");
+            $display("FAIL [S7]: pe_vec_add remained poisoned after mid-graph error on req_id=55!");
             errs = errs + 1;
         end else begin
-            $display("PASS [S7]: pe_smol_vec_add cleanly evicted orphaned req_id=55 residual chunks!");
+            $display("PASS [S7]: pe_vec_add cleanly evicted orphaned req_id=55 residual chunks!");
         end
 
         // 6. Live-silicon Test #7 regression (S8): mint R|X cap (missing WRITE!), run full graph
         //    through u_embed -> u_rmsnorm -> u_lin0||u_lin1 (mid-272-beat burst!) -> u_rope -> u_attn,
-        //    where pe_smol_attn_gqa rejects KV write! Must drain active linear bursts to dbg_busy==0 & bridge idle!
-        mint_cap(16'd1, 32'd0, {9'd0, `SMOL_SLOT_BEATS}, `CAP_RIGHT_READ | `CAP_RIGHT_EXEC);
+        //    where pe_attn_gqa rejects KV write! Must drain active linear bursts to dbg_busy==0 & bridge idle!
+        mint_cap(16'd1, 32'd0, {9'd0, `TENSOR_SLOT_BEATS}, `CAP_RIGHT_READ | `CAP_RIGHT_EXEC);
         pid1_ro_cap = got_tok;
         c0 = cyc;
         push_tok({`PE_ID_EMBED, 8'd0, `TTYPE_UINT64, 8'd77, 8'h01, 16'd0, 64'd1,
@@ -654,7 +654,7 @@ module tb_smol_canonical;
             end
         end
 
-        // 7. Audit #1 regression (S9): err_flush_valid arriving while pe_smol_linear is in S_ERR
+        // 7. Audit #1 regression (S9): err_flush_valid arriving while pe_linear_nf4 is in S_ERR
         //    must clear err_abort_r, drop duplicate error, and leave next request 100% healthy!
         //    Hold host_out_ready=0 so u_lin0 stays in S_ERR while a twin error on req_id=88 triggers err_flush!
         host_out_ready = 1'b0;
@@ -675,7 +675,7 @@ module tb_smol_canonical;
         end
 
         // 8. Audit #2 regression (S10): PID 2 capability with bound = PID2_BOUND = 8388608 (2^23!)
-        //    must NOT wrap to 0 in ddr3_smol_bridge (24-bit req_cbound_r)!
+        //    must NOT wrap to 0 in ddr3_bridge (24-bit req_cbound_r)!
         mint_cap(16'd2, 32'd4903936, 32'd8388608, `CAP_RIGHT_READ | `CAP_RIGHT_WRITE | `CAP_RIGHT_EXEC);
         if (got_type !== `TTYPE_CAP_RESP) begin
             $display("FAIL [S10]: PID 2 mint [4903936, 8388608) failed! type=%02x val=%016x", got_type, got_val);
@@ -683,7 +683,7 @@ module tb_smol_canonical;
         end else begin
             pid1_ro_cap = got_tok; // hold PID 2 cap
             d_before = ddr_cmd_cnt;
-            // Send 1 valid PID 2 chunk to pe_smol_rope (triggers 8-beat DDR3 read at 4903936+0..7
+            // Send 1 valid PID 2 chunk to pe_rope (triggers 8-beat DDR3 read at 4903936+0..7
             // with cap_bound = 8388608 -> BEFORE 24-bit fix this wrapped to 0, set ddr_cap_err=1 & hung!)
             push_tok({`PE_ID_ROPE, 8'd0, `TTYPE_UINT64, 8'd90, 8'h01, 16'd0, 64'd0,
                       pid1_ro_cap[127:32], 16'd2, pid1_ro_cap[15:0]});
@@ -693,24 +693,24 @@ module tb_smol_canonical;
                 k = k + 1;
             end
             if (dut.u_ddr_bridge.ddr_cap_err || ((ddr_cmd_cnt - d_before) < 8)) begin
-                $display("FAIL [S10]: PID 2 bound=8388608 wrapped in ddr3_smol_bridge! ddr_cap_err=%b cmds=%0d",
+                $display("FAIL [S10]: PID 2 bound=8388608 wrapped in ddr3_bridge! ddr_cap_err=%b cmds=%0d",
                          dut.u_ddr_bridge.ddr_cap_err, ddr_cmd_cnt - d_before);
                 errs = errs + 1;
             end else begin
-                $display("PASS [S10]: PID 2 bound=8388608 (2^23) accepted by 24-bit ddr3_smol_bridge (%0d DDR3 cmds, ddr_cap_err=0)!",
+                $display("PASS [S10]: PID 2 bound=8388608 (2^23) accepted by 24-bit ddr3_bridge (%0d DDR3 cmds, ddr_cap_err=0)!",
                          ddr_cmd_cnt - d_before);
             end
         end
 
         // 9. Post-S8/S9/S10 full end-to-end recovery check (S11): re-mint PID 1 R|W|X and run
         //    a full pos=0 Layer-0 inference to prove ZERO residual corruption or deadlock after all faults!
-        //    First flush pe_smol_rope's partial S10 chunk by triggering a clean req_id=90 error on pe_attn_gqa
-        //    (Wait: in live use, S8/S9 leave pe_smol_rope clean; let's test S11 BEFORE S10 or flush req_id=90!).
+        //    First flush pe_rope's partial S10 chunk by triggering a clean req_id=90 error on pe_attn_gqa
+        //    (Wait: in live use, S8/S9 leave pe_rope clean; let's test S11 BEFORE S10 or flush req_id=90!).
         push_tok({`PE_ID_ATTN_KV, 8'd0, `TTYPE_UINT64, 8'd90, 8'd0, 16'd0, 64'd0,
                   8'h01, 8'h07, 32'd0, 32'd5002240, 16'd99, 16'd99, 16'd0});
         wait_out(500);
         repeat (10) @(posedge clk);
-        mint_cap(16'd1, 32'd0, {9'd0, `SMOL_SLOT_BEATS}, `CAP_RIGHT_READ | `CAP_RIGHT_WRITE | `CAP_RIGHT_EXEC);
+        mint_cap(16'd1, 32'd0, {9'd0, `TENSOR_SLOT_BEATS}, `CAP_RIGHT_READ | `CAP_RIGHT_WRITE | `CAP_RIGHT_EXEC);
         pid1_rwx_cap = got_tok;
         push_tok({`PE_ID_EMBED, 8'd0, `TTYPE_UINT64, 8'd91, 8'h01, 16'd0, 64'd1,
                   pid1_rwx_cap[127:32], 16'd1, pid1_rwx_cap[15:0]});

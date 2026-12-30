@@ -1,4 +1,4 @@
-// Canonical 256-Bit FLUID Pipelined Streaming NF4_LUT7_G32 Linear PE (pe_smol_linear)
+// Canonical 256-Bit FLUID Pipelined Streaming NF4_LUT7_G32 Linear PE (pe_linear_nf4)
 //
 // ZERO smol_tensor_mem! ZERO hardcoded transformer FSM! ZERO self-looping baton!
 //
@@ -17,19 +17,19 @@
 //   - Zero-bubble overlapped beat pop: 2.00 cyc/beat on 16-MAC (605 MB/s, saturates DDR3!),
 //     4.00 cyc/beat on 8-MAC (302 MB/s; 24 combined MAC/cyc = 907 MB/s during Q||KV & GATE||UP!)
 //   - Deadlock-free 272-beat (16-superblock) DDR3 bursts for m_row >= 4 (17-beat for m_row < 4
-//     so pe_smol_rope always gets DDR3 grant to load cos/sin before long bursts start!)
+//     so pe_rope always gets DDR3 grant to load cos/sin before long bursts start!)
 //   - Local overlapped scale/shift/accumulate pipeline (1x MULT18X18 + 1x MULT36X36 + 1-cyc barrel
-//     shift + 24+24 split fabric acc): ZERO smol_mul_service calls during MACs!
+//     shift + 24+24 split fabric acc): ZERO tensor_mul_service calls during MACs!
 
-`include "smol_defs.vh"
+`include "tensor_defs.vh"
 `include "pe_interface.vh"
 
-module pe_smol_linear #(
+module pe_linear_nf4 #(
     parameter [15:0] PE_ID       = `PE_ID_MATMUL_Q,
     parameter        MAC_LANES   = 16,          // 16, 8, or 4
     parameter        ROLE        = 0,           // 0=LIN0, 1=LIN1, 2=LIN2
-    parameter        NUM_LAYERS  = `SMOL_LAYERS,
-    parameter        VOCAB_SIZE  = `SMOL_VOCAB,
+    parameter        NUM_LAYERS  = `TENSOR_LAYERS,
+    parameter        VOCAB_SIZE  = `TENSOR_VOCAB,
     parameter        ENFORCE_CAP    = 1,
     parameter        TP_ONLY        = 0,
     parameter        TP_BAL_21      = 0,
@@ -577,7 +577,7 @@ module pe_smol_linear #(
     wire req_gt_17   = (|req_rem[REM_W-1:5]) || (req_rem[4] && (|req_rem[3:1]));
     wire req_gt_85   = (|req_rem[REM_W-1:7]) || (req_rem[6] && (req_rem[5] ||
                         (req_rem[4] && (req_rem[3] || (req_rem[2] && req_rem[1])))));
-    // Gate 17-beat bursts strictly to Bank-0 WQ rows 0..3 (ROLE==0, for pe_smol_rope cos/sin DDR3 load on row 1);
+    // Gate 17-beat bursts strictly to Bank-0 WQ rows 0..3 (ROLE==0, for pe_rope cos/sin DDR3 load on row 1);
     // immediately use 85-beat double-buffered streaming for ALL Bank-1 (ROLE==1) & WV, WO, WGATE, WUP, WDOWN, LM_HEAD!
     wire use_long_init = (ROLE != 0) || (active_port != 3'd0) || h_sub || mat_phase2_r;
     wire use_long_b    = m_row_sat[2] || use_long_init;
@@ -1234,7 +1234,7 @@ module pe_smol_linear #(
             end
 
             // Mid-graph error eviction: cleanly abort in-flight work for err_flush_req_id
-            // (drains any active DDR3 burst at 1 beat/cyc so ddr3_smol_bridge NEVER stalls!)
+            // (drains any active DDR3 burst at 1 beat/cyc so ddr3_bridge NEVER stalls!)
             if (do_lin_flush) begin
                 out_valid_r  <= 1'b0;
                 out_sealed_r <= 1'b0;

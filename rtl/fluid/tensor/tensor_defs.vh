@@ -1,4 +1,4 @@
-// FLUID-SmolLM2-135M Canonical 256-Bit Definitions (smol_defs.vh)
+// FLUID-SmolLM2-135M Canonical 256-Bit Definitions (tensor_defs.vh)
 //
 // ZERO custom packet format! Uses the EXACT canonical 256-bit FLUID token from
 // `fpga/rtl/fluid/token_defs.vh` via `fluid_llm_defs.vh`:
@@ -17,8 +17,8 @@
 //   - [31:16]   caller_pid   (16-bit caller PID)
 //   - [15:0]    instance_id  (16-bit graph node / temporal PE instance ID)
 
-`ifndef SMOL_DEFS_VH
-`define SMOL_DEFS_VH
+`ifndef TENSOR_DEFS_VH
+`define TENSOR_DEFS_VH
 
 `include "fluid_cap_defs.vh"
 
@@ -48,20 +48,20 @@
 // =============================================================================
 // SmolLM2-135M Geometry Constants (DDR3 AWQ + NF4_LUT7_G32 Packing)
 // =============================================================================
-`define SMOL_LAYERS    30
-`define SMOL_D         576
-`define SMOL_D_KV      192
-`define SMOL_D_FF      1536
-`define SMOL_HEADS     9
-`define SMOL_KV_HEADS  3
-`define SMOL_HEAD_DIM  64
-`define SMOL_VOCAB     49152
-`define SMOL_MAX_SEQ   512
+`define TENSOR_LAYERS    30
+`define TENSOR_D         576
+`define TENSOR_D_KV      192
+`define TENSOR_D_FF      1536
+`define TENSOR_HEADS     9
+`define TENSOR_KV_HEADS  3
+`define TENSOR_HEAD_DIM  64
+`define TENSOR_VOCAB     49152
+`define TENSOR_MAX_SEQ   512
 
 // Chunk counts (2 x Q15.16 32-bit elements per 64-bit FLUID token value!)
-`define SMOL_D_CHUNKS    288
-`define SMOL_KV_CHUNKS   96
-`define SMOL_FF_CHUNKS   768
+`define TENSOR_D_CHUNKS    288
+`define TENSOR_KV_CHUNKS   96
+`define TENSOR_FF_CHUNKS   768
 
 // Canonical token.flags[7:0] layout for SmolLM2 tagged-token dataflow
 `define SFLAG_RST_BIT    0
@@ -96,8 +96,8 @@
 `define BEAT_OFF_KV_K      23'd4489216    // 30 x 3 x 512 x 4 = 184,320 beats
 `define BEAT_OFF_KV_V      23'd4673536    // 184,320 beats
 `define BEAT_OFF_KV_SC     23'd4857856    // 30 x 3 x 512 x 1 =  46,080 beats
-`define SMOL_SLOT_BEATS    23'd4903936    // Total model + private KV-cache beats (74.83 MB)
-`define SMOL_DDR_MAX_BEATS 23'd8388608    // 128 MB DDR3 / 16 B per beat
+`define TENSOR_SLOT_BEATS    23'd4903936    // Total model + private KV-cache beats (74.83 MB)
+`define TENSOR_DDR_MAX_BEATS 23'd8388608    // 128 MB DDR3 / 16 B per beat
 
 // Total beats per matrix (NF4_LUT7_G32)
 `define BEATS_WQ           22'd11016

@@ -13,7 +13,7 @@
 //   5. Exact 2-board vs 1-board cycle speedup measurement!
 
 `timescale 1ns/1ps
-`include "smol_defs.vh"
+`include "tensor_defs.vh"
 
 module tb_smol_2board;
 
@@ -369,17 +369,17 @@ module tb_smol_2board;
 
         // 1. Independently mint hardware PID 1 capability on Ref, Board 0 & Board 1 (separate nonces!)
         push_r({`PE_ID_CAPMINT, 8'd0, `TTYPE_UINT64, 8'd1, 8'd0, 16'd0, 64'd0, 128'd0});
-        push_r({`PE_ID_CAPMINT, 8'd1, `TTYPE_UINT64, 8'd1, 8'd0, 16'd0, {41'd0, `SMOL_SLOT_BEATS}, 128'd0});
+        push_r({`PE_ID_CAPMINT, 8'd1, `TTYPE_UINT64, 8'd1, 8'd0, 16'd0, {41'd0, `TENSOR_SLOT_BEATS}, 128'd0});
         push_r({`PE_ID_CAPMINT, 8'd2, `TTYPE_UINT64, 8'd1, 8'd0, 16'd0, {56'd0, `CAP_RIGHT_READ|`CAP_RIGHT_WRITE|`CAP_RIGHT_EXEC}, 128'd0});
         wait_r(500); cap_r = got_r;
 
         push0({`PE_ID_CAPMINT, 8'd0, `TTYPE_UINT64, 8'd1, 8'd0, 16'd0, 64'd0, 128'd0});
-        push0({`PE_ID_CAPMINT, 8'd1, `TTYPE_UINT64, 8'd1, 8'd0, 16'd0, {41'd0, `SMOL_SLOT_BEATS}, 128'd0});
+        push0({`PE_ID_CAPMINT, 8'd1, `TTYPE_UINT64, 8'd1, 8'd0, 16'd0, {41'd0, `TENSOR_SLOT_BEATS}, 128'd0});
         push0({`PE_ID_CAPMINT, 8'd2, `TTYPE_UINT64, 8'd1, 8'd0, 16'd0, {56'd0, `CAP_RIGHT_READ|`CAP_RIGHT_WRITE|`CAP_RIGHT_EXEC}, 128'd0});
         wait0(500); cap0 = got0;
 
         push1({`PE_ID_CAPMINT, 8'd0, `TTYPE_UINT64, 8'd1, 8'd0, 16'd0, 64'd0, 128'd0});
-        push1({`PE_ID_CAPMINT, 8'd1, `TTYPE_UINT64, 8'd1, 8'd0, 16'd0, {41'd0, `SMOL_SLOT_BEATS}, 128'd0});
+        push1({`PE_ID_CAPMINT, 8'd1, `TTYPE_UINT64, 8'd1, 8'd0, 16'd0, {41'd0, `TENSOR_SLOT_BEATS}, 128'd0});
         push1({`PE_ID_CAPMINT, 8'd2, `TTYPE_UINT64, 8'd1, 8'd0, 16'd0, {56'd0, `CAP_RIGHT_READ|`CAP_RIGHT_WRITE|`CAP_RIGHT_EXEC}, 128'd0});
         wait1(500); cap1 = got1;
         // Keep Board 1's local minted capability on in_tok1[127:0] (exactly like top_tang20k_smol.act_cap_rsv!)
@@ -487,7 +487,7 @@ module tb_smol_2board;
 
         // --- 2-Board TEST 5: Live 2-Board Mid-Graph R|X Capability Denial (0x02) + Lockstep Flush ---
         push0({`PE_ID_CAPMINT, 8'd0, `TTYPE_UINT64, 8'd9, 8'd0, 16'd0, 64'd0, 128'd0});
-        push0({`PE_ID_CAPMINT, 8'd1, `TTYPE_UINT64, 8'd9, 8'd0, 16'd0, {41'd0, `SMOL_SLOT_BEATS}, 128'd0});
+        push0({`PE_ID_CAPMINT, 8'd1, `TTYPE_UINT64, 8'd9, 8'd0, 16'd0, {41'd0, `TENSOR_SLOT_BEATS}, 128'd0});
         push0({`PE_ID_CAPMINT, 8'd2, `TTYPE_UINT64, 8'd9, 8'd0, 16'd0, {56'd0, `CAP_RIGHT_READ|`CAP_RIGHT_EXEC}, 128'd0});
         wait0(500); cap0_rx = got0;
         push0({`PE_ID_EMBED, 8'd0, `TTYPE_UINT64, 8'd10, 8'h01, 16'd0, 64'd57, cap0_rx[127:32], 16'd1, cap0_rx[15:0]});
@@ -527,7 +527,7 @@ module tb_smol_2board;
         // --- 2-Board TEST 7: Board 1 Local Cap Fault -> 256-Bit TTYPE_ERROR Tunnel Back to Board 0! ---
         // Re-mint valid R|W|X on Board 0, clear Board 1's local cap -> Board 1 MUST reject & abort Board 0!
         push0({`PE_ID_CAPMINT, 8'd0, `TTYPE_UINT64, 8'd14, 8'd0, 16'd0, 64'd0, 128'd0});
-        push0({`PE_ID_CAPMINT, 8'd1, `TTYPE_UINT64, 8'd14, 8'd0, 16'd0, {41'd0, `SMOL_SLOT_BEATS}, 128'd0});
+        push0({`PE_ID_CAPMINT, 8'd1, `TTYPE_UINT64, 8'd14, 8'd0, 16'd0, {41'd0, `TENSOR_SLOT_BEATS}, 128'd0});
         push0({`PE_ID_CAPMINT, 8'd2, `TTYPE_UINT64, 8'd14, 8'd0, 16'd0, {56'd0, `CAP_RIGHT_READ|`CAP_RIGHT_WRITE|`CAP_RIGHT_EXEC}, 128'd0});
         wait0(500); cap0 = got0;
         in_tok1 = 256'd0; // Revoke Board 1's local capability!

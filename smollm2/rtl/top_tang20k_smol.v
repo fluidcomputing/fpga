@@ -4,8 +4,8 @@
 // Architecture: 100% Canonical 256-bit FLUID Dataflow + Hardware-Minted Capabilities
 //   - Exact `fpga/rtl/fluid/token_defs.vh` 256-bit tokens across `router_fluid_256`
 //   - Chunked activation dataflow (`2 x Q15.16` per token) — ZERO `smol_tensor_mem`!
-//   - Unmodified `fpga/rtl/fluid/pe_fork.v` x 2 + streaming `pe_smol_vec_add` + 2 balanced parallel
-//     `pe_smol_linear` PEs executing Q||KV and GATE||UP simultaneously in hardware!
+//   - Unmodified `fpga/rtl/fluid/pe_fork.v` x 2 + streaming `pe_vec_add` + 2 balanced parallel
+//     `pe_linear_nf4` PEs executing Q||KV and GATE||UP simultaneously in hardware!
 //   - Hardware Root-of-Trust `pe_capmint` (`0xB000`) + hardware-pinned UART ingress PID 1!
 //
 // Binary UART Protocol (3,000,000 baud, 8N1, native in 84.375 MHz ddr_clk):
@@ -36,15 +36,15 @@
 //                    w0 = {8'd0, lfsr8(8), 7'd0, card_sdhc(1), status(8)}
 //                    w1 = beats_loaded(32), w2 = sd_cycles(32)
 
-`include "smol_defs.vh"
+`include "tensor_defs.vh"
 
 module top_tang20k_smol #(
     parameter DDR_FREQ_MODE = 2, // 2 = 324 MHz CK / 81.0 MHz clk_x1 (exact 27 clk/bit @ 3M, 0.000 TNS!); 4 = 337.5/84.375
     parameter DDR_LOOKAHEAD = 0, // 0 = Level 1 (compact, closes 0.000 TNS @ 84.375 MHz; bank switches hidden by 85b prefetch!)
     parameter DDR_CLK_HZ    = (DDR_FREQ_MODE == 0) ? 99000000 : (DDR_FREQ_MODE == 1) ? 74250000 : (DDR_FREQ_MODE == 3) ? 90000000 : (DDR_FREQ_MODE == 4) ? 84375000 : 81000000,
     parameter BAUD_RATE     = 3000000,
-    parameter NUM_LAYERS    = `SMOL_LAYERS,
-    parameter VOCAB_SIZE    = `SMOL_VOCAB,
+    parameter NUM_LAYERS    = `TENSOR_LAYERS,
+    parameter VOCAB_SIZE    = `TENSOR_VOCAB,
     parameter SIG_FILE      = "../../rtl/fluid/tensor/sig_lut.mem",
     parameter EXP_FILE      = "../../rtl/fluid/tensor/exp_lut.mem"
 )(

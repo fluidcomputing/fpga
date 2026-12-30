@@ -27,11 +27,11 @@ set_multicycle_path -hold  1 -through [get_nets {u_fabric/r_out_tok*}] -to [get_
 // Hardware-enforced 2-cycle settle in pe_capmint (chk_settle freezes reg_* for 2 full cycles before sampling mint_*)
 set_multicycle_path -setup 2 -from [get_regs {u_fabric/u_capmint/reg_*}] -to [get_regs {u_fabric/u_capmint/mint_*}]
 set_multicycle_path -hold  1 -from [get_regs {u_fabric/u_capmint/reg_*}] -to [get_regs {u_fabric/u_capmint/mint_*}]
-// Hardware-enforced 2-cycle settle in pe_smol_embed (S_CHECK -> S_CHECK2 freezes req_wte_r & h_cap_tail for 2 full cycles before sampling u_cap,
+// Hardware-enforced 2-cycle settle in pe_embed (S_CHECK -> S_CHECK2 freezes req_wte_r & h_cap_tail for 2 full cycles before sampling u_cap,
 // and h_cap_tail remains static for >=30 cycles before u_embed ever asserts out_dir_lo/hi to u_fork_res!)
 set_multicycle_path -setup 2 -from [get_regs {u_fabric/u_embed/req_wte_r* u_fabric/u_embed/h_cap_tail*}] -to [get_regs {u_fabric/u_embed/beat_idx* u_fabric/u_embed/state* u_fabric/u_embed/ddr_rd_start* u_fabric/u_embed/err_code_r* u_fabric/u_embed/cap_err_sticky* u_fabric/u_embed/grp_done* u_fabric/u_embed/chunk_seq* u_fabric/u_fork_res/* u_fabric/u_fork_res/u_core/*}]
 set_multicycle_path -hold  1 -from [get_regs {u_fabric/u_embed/req_wte_r* u_fabric/u_embed/h_cap_tail*}] -to [get_regs {u_fabric/u_embed/beat_idx* u_fabric/u_embed/state* u_fabric/u_embed/ddr_rd_start* u_fabric/u_embed/err_code_r* u_fabric/u_embed/cap_err_sticky* u_fabric/u_embed/grp_done* u_fabric/u_embed/chunk_seq* u_fabric/u_fork_res/* u_fabric/u_fork_res/u_core/*}]
-// Hardware-enforced 2-cycle zero-copy settle in pe_smol_sd_io (EXCLUDES 1-cycle u_sd_io/out_valid_r handshake!):
+// Hardware-enforced 2-cycle zero-copy settle in pe_sd_io (EXCLUDES 1-cycle u_sd_io/out_valid_r handshake!):
 set_multicycle_path -setup 2 -from [get_regs {u_fabric/u_boot/* u_fabric/u_sd_io/out_valid_r* u_fabric/u_capmint/out_valid_r* u_fabric/u_capmint/reg_* u_fabric/u_capmint/tbl_* act_cap_rsv* fab_in_* hdr_sh*}] -to [get_regs {u_fabric/u_sd_io/out_err_* u_fabric/u_sd_io/out_is_err_r* u_fabric/u_sd_io/dma_cap_ok_r* u_fabric/u_sd_io/cap_* u_fabric/u_sd_io/sd_* u_fabric/u_sd_io/at_beat0* u_fabric/u_sd_io/ddr_wr_beat* u_fabric/u_sd_io/rem_beats* u_fabric/u_sd_io/req_* u_fabric/u_sd_io/op_is_dma* u_fabric/u_sd_io/reply_to_boot* u_fabric/u_sd_io/probe_* u_fabric/u_sd_io/g_* u_fabric/u_sd_io/lfsr8* u_fabric/u_sd_io/dma_magic_bad*}]
 set_multicycle_path -hold  1 -from [get_regs {u_fabric/u_boot/* u_fabric/u_sd_io/out_valid_r* u_fabric/u_capmint/out_valid_r* u_fabric/u_capmint/reg_* u_fabric/u_capmint/tbl_* act_cap_rsv* fab_in_* hdr_sh*}] -to [get_regs {u_fabric/u_sd_io/out_err_* u_fabric/u_sd_io/out_is_err_r* u_fabric/u_sd_io/dma_cap_ok_r* u_fabric/u_sd_io/cap_* u_fabric/u_sd_io/sd_* u_fabric/u_sd_io/at_beat0* u_fabric/u_sd_io/ddr_wr_beat* u_fabric/u_sd_io/rem_beats* u_fabric/u_sd_io/req_* u_fabric/u_sd_io/op_is_dma* u_fabric/u_sd_io/reply_to_boot* u_fabric/u_sd_io/probe_* u_fabric/u_sd_io/g_* u_fabric/u_sd_io/lfsr8* u_fabric/u_sd_io/dma_magic_bad*}]
 set_multicycle_path -setup 2 -through [get_pins {u_fabric/u_sd_io/u_cap/*/*}] -to [get_regs {u_fabric/u_sd_io/state*}]
@@ -44,7 +44,7 @@ set_multicycle_path -hold  1 -from [get_regs {tp_mode_*}]
 // Hardware-enforced UART byte-rate (>=250 clk_x1 cycles between cap load/mint and inference) on act_cap_rsv/tbl_* -> router grant_sealed_r
 set_multicycle_path -setup 2 -from [get_regs {act_cap_rsv* u_fabric/u_capmint/tbl_*}] -to [get_regs {u_fabric/u_router/grant_sealed_r* u_fabric/u_link/tun_tx_*}]
 set_multicycle_path -hold  1 -from [get_regs {act_cap_rsv* u_fabric/u_capmint/tbl_*}] -to [get_regs {u_fabric/u_router/grant_sealed_r* u_fabric/u_link/tun_tx_*}]
-// Hardware-enforced >=5-cycle stability of pe_smol_linear h_cap_tail before S_CHECK2 enables u_cap_mat bounds compare (g_chk_b_diff)
+// Hardware-enforced >=5-cycle stability of pe_linear_nf4 h_cap_tail before S_CHECK2 enables u_cap_mat bounds compare (g_chk_b_diff)
 // (EXCLUDES 1-cycle S_WR_EVEN rights/seal check!)
 set_multicycle_path -setup 2 -from [get_regs {u_fabric/u_lin*/h_cap_tail*}] -through [get_pins {u_fabric/u_lin*/u_cap_mat/g_chk_b_diff*/*}] -to [get_regs {u_fabric/u_lin*/mat_cap_*}]
 set_multicycle_path -hold  1 -from [get_regs {u_fabric/u_lin*/h_cap_tail*}] -through [get_pins {u_fabric/u_lin*/u_cap_mat/g_chk_b_diff*/*}] -to [get_regs {u_fabric/u_lin*/mat_cap_*}]

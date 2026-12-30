@@ -34,23 +34,23 @@ add_file -type verilog ../../rtl/fluid/router_fluid_256.v
 
 # Generic FLUID System / Boot / Storage I/O / Inter-Board Link PEs (../../rtl/fluid/)
 add_file -type verilog ../../rtl/fluid/sd_ddr_loader.v
-add_file -type verilog ../../rtl/fluid/pe_smol_sd_io.v
-add_file -type verilog ../../rtl/fluid/pe_smol_boot.v
-add_file -type verilog ../../rtl/fluid/pe_smol_link.v
+add_file -type verilog ../../rtl/fluid/pe_sd_io.v
+add_file -type verilog ../../rtl/fluid/pe_boot.v
+add_file -type verilog ../../rtl/fluid/pe_link.v
 
 # FLUID Tensor Dataflow PEs & Shared Services (../../rtl/fluid/tensor/)
-add_file -type verilog ../../rtl/fluid/tensor/smol_defs.vh
-add_file -type verilog ../../rtl/fluid/tensor/smol_shared_mul.v
-add_file -type verilog ../../rtl/fluid/tensor/smol_mul_service.v
-add_file -type verilog ../../rtl/fluid/tensor/smol_qdiv_service.v
-add_file -type verilog ../../rtl/fluid/tensor/ddr3_smol_bridge.v
-add_file -type verilog ../../rtl/fluid/tensor/pe_smol_embed.v
-add_file -type verilog ../../rtl/fluid/tensor/pe_smol_rmsnorm.v
-add_file -type verilog ../../rtl/fluid/tensor/pe_smol_linear.v
-add_file -type verilog ../../rtl/fluid/tensor/pe_smol_rope.v
-add_file -type verilog ../../rtl/fluid/tensor/pe_smol_attn_gqa.v
-add_file -type verilog ../../rtl/fluid/tensor/pe_smol_swiglu.v
-add_file -type verilog ../../rtl/fluid/tensor/pe_smol_vec_add.v
+add_file -type verilog ../../rtl/fluid/tensor/tensor_defs.vh
+add_file -type verilog ../../rtl/fluid/tensor/tensor_shared_mul.v
+add_file -type verilog ../../rtl/fluid/tensor/tensor_mul_service.v
+add_file -type verilog ../../rtl/fluid/tensor/tensor_qdiv_service.v
+add_file -type verilog ../../rtl/fluid/tensor/ddr3_bridge.v
+add_file -type verilog ../../rtl/fluid/tensor/pe_embed.v
+add_file -type verilog ../../rtl/fluid/tensor/pe_rmsnorm.v
+add_file -type verilog ../../rtl/fluid/tensor/pe_linear_nf4.v
+add_file -type verilog ../../rtl/fluid/tensor/pe_rope.v
+add_file -type verilog ../../rtl/fluid/tensor/pe_attn_gqa.v
+add_file -type verilog ../../rtl/fluid/tensor/pe_swiglu.v
+add_file -type verilog ../../rtl/fluid/tensor/pe_vec_add.v
 
 # SmolLM2-135M Demonstration Graph Wiring & Tang Primer 20K Top-Level
 add_file -type verilog ../rtl/fluid_smol_fabric.v

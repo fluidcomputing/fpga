@@ -8,9 +8,9 @@
 //   - Activation tensors flow as chunked 64-bit `value` payloads (`2 x Q15.16` per token,
 //     `seq_id = 0..287 / 95 / 767`) across the router — ZERO global `smol_tensor_mem`!
 //   - Real Dataflow Graph with unmodified `fpga/rtl/fluid/pe_fork.v` (`pe_fork_res`, `pe_fork_qkv`,
-//     `pe_fork_gu`) and streaming tagged `pe_smol_vec_add`!
+//     `pe_fork_gu`) and streaming tagged `pe_vec_add`!
 //   - TRUE INTER-PE HARDWARE PARALLELISM (ZERO single-baton self-looping!):
-//       * 2 balanced physical parallel `pe_smol_linear` PEs (`0xD200` 16-MAC + `0xD201` 8-MAC)
+//       * 2 balanced physical parallel `pe_linear_nf4` PEs (`0xD200` 16-MAC + `0xD201` 8-MAC)
 //         execute `Q || KV` (576 rows @ 16 MAC/cyc || 384 rows @ 8 MAC/cyc) AND
 //         `GATE || UP` (1536 rows @ 16 MAC/cyc || 1536 rows @ 8 MAC/cyc) simultaneously!
 //   - HARDWARE-MINTED CAPABILITIES & INGRESS PID BINDING:
@@ -19,12 +19,12 @@
 //       * `fluid_cap_check` inside EVERY SINGLE PE (all 12 PEs!)
 //       * Poison-free mid-graph error eviction via `err_flush_valid`/`err_flush_req_id`!
 
-`include "smol_defs.vh"
+`include "tensor_defs.vh"
 `include "pe_interface.vh"
 
 module fluid_smol_fabric #(
-    parameter NUM_LAYERS  = `SMOL_LAYERS,
-    parameter VOCAB_SIZE  = `SMOL_VOCAB,
+    parameter NUM_LAYERS  = `TENSOR_LAYERS,
+    parameter VOCAB_SIZE  = `TENSOR_VOCAB,
     parameter ENFORCE_CAP = 1,
     parameter SIG_FILE    = "../../rtl/fluid/tensor/sig_lut.mem",
     parameter EXP_FILE    = "../../rtl/fluid/tensor/exp_lut.mem",
@@ -703,7 +703,7 @@ module fluid_smol_fabric #(
     wire signed [36:0] mul_b [0:3];
     wire signed [63:0] mul_resp_res;
 
-    smol_mul_service #(.N_PORTS(4)) u_mul_service (
+    tensor_mul_service #(.N_PORTS(4)) u_mul_service (
         .clk        (clk),
         .rst        (inf_rst),
         .req_valid  (mul_req_valid),
@@ -720,7 +720,7 @@ module fluid_smol_fabric #(
     wire [35:0] qdiv_inv_step;
     wire [31:0] qdiv_sx;
 
-    smol_qdiv_service #(.N_PORTS(4)) u_qdiv_service (
+    tensor_qdiv_service #(.N_PORTS(4)) u_qdiv_service (
         .clk          (clk),
         .rst_n        (inf_rst_n),
         .req_valid    (qdiv_req_valid),
@@ -733,7 +733,7 @@ module fluid_smol_fabric #(
     );
 
     // =========================================================================
-    // 3. 6-Port Capability-Enforced UG290 DDR3 Service (ddr3_smol_bridge)
+    // 3. 6-Port Capability-Enforced UG290 DDR3 Service (ddr3_bridge)
     // =========================================================================
     wire [5:0]   ddr_rd_start, ddr_rd_grant, ddr_rd_valid, ddr_rd_ready;
     wire [22:0]  ddr_addr   [0:5];
@@ -766,7 +766,7 @@ module fluid_smol_fabric #(
     assign       sd_ddr_wr_ready = br_host_ready;
     assign       host_ddr_ready  = br_host_ready && !sd_ddr_wr_valid;
 
-    ddr3_smol_bridge #(.N_RD_PORTS(6)) u_ddr_bridge (
+    ddr3_bridge #(.N_RD_PORTS(6)) u_ddr_bridge (
         .clk               (clk),
         .rst               (rst),
         .calib_done        (calib_done),
@@ -861,8 +861,8 @@ module fluid_smol_fabric #(
         .dbg_cap_err       (e_mint)
     );
 
-    // 0b. pe_smol_boot (0xA000, Canonical 256-Bit Autonomous Self-Boot PE)
-    pe_smol_boot #(
+    // 0b. pe_boot (0xA000, Canonical 256-Bit Autonomous Self-Boot PE)
+    pe_boot #(
         .PE_ID    (`PE_ID_BOOT),
         .AUTO_BOOT(AUTO_BOOT)
     ) u_boot (
@@ -889,8 +889,8 @@ module fluid_smol_fabric #(
         .boot_beats     (boot_beats)
     );
 
-    // 0c. pe_smol_sd_io (0xC100, Canonical 256-Bit Capability-Enforced MicroSD Storage I/O PE)
-    pe_smol_sd_io #(
+    // 0c. pe_sd_io (0xC100, Canonical 256-Bit Capability-Enforced MicroSD Storage I/O PE)
+    pe_sd_io #(
         .PE_ID        (`PE_ID_SD_IO),
         .ENFORCE_CAP  (ENFORCE_CAP),
         .EXT_CAP      (ENABLE_HOST_DDR),
@@ -926,8 +926,8 @@ module fluid_smol_fabric #(
         .dbg_card_sdhc (boot_card_sdhc)
     );
 
-    // 0d. pe_smol_link (0xC200, Phase 3 Full FLUID Fidelity PMOD0+PMOD1 7-bit + CRC-5 Link PE)
-    pe_smol_link #(
+    // 0d. pe_link (0xC200, Phase 3 Full FLUID Fidelity PMOD0+PMOD1 7-bit + CRC-5 Link PE)
+    pe_link #(
         .PE_ID      (`PE_ID_LINK),
         .TOG_PERIOD (12),
         .HALF_TICK  (5),
@@ -984,8 +984,8 @@ module fluid_smol_fabric #(
         .link_hop_fire    (link_hop_fire)
     );
 
-    // 1. pe_smol_embed (0xD000, out0 -> direct channel to u_fork_res, DDR3 port 0)
-    pe_smol_embed #(
+    // 1. pe_embed (0xD000, out0 -> direct channel to u_fork_res, DDR3 port 0)
+    pe_embed #(
         .PE_ID      (`PE_ID_EMBED),
         .OUT_DEST   (`PE_ID_FORK_RES),
         .OUT_PORT   (8'd0),
@@ -1054,8 +1054,8 @@ module fluid_smol_fabric #(
         .dbg_cap_err     (e_fres)
     );
 
-    // 3. pe_smol_rmsnorm (0xD100, out2 -> in2, DDR3 port 1, Mul port 0)
-    pe_smol_rmsnorm #(
+    // 3. pe_rmsnorm (0xD100, out2 -> in2, DDR3 port 1, Mul port 0)
+    pe_rmsnorm #(
         .PE_ID      (`PE_ID_RMSNORM),
         .DEST_ATTN  (`PE_ID_FORK_QKV),
         .DEST_FFN   (`PE_ID_FORK_QKV),
@@ -1138,7 +1138,7 @@ module fluid_smol_fabric #(
     );
 
     // 5a. pe_smol_linear_0 (0xD200, 16 MAC/cyc; 2:1 balanced with u_lin1 8-MAC = 24 MAC/board = 101% DDR3 roof!)
-    pe_smol_linear #(
+    pe_linear_nf4 #(
         .PE_ID         (`PE_ID_MATMUL_Q),
         .MAC_LANES     (16),
         .ROLE          (0),
@@ -1209,7 +1209,7 @@ module fluid_smol_fabric #(
     );
 
     // 5b. pe_smol_linear_1 (0xD201, 8 MAC/cyc; 2:1 balanced with u_lin0 = 24 MAC/board = 48 Cluster MACs!)
-    pe_smol_linear #(
+    pe_linear_nf4 #(
         .PE_ID         (`PE_ID_MATMUL_K),
         .MAC_LANES     (8),
         .ROLE          (1),
@@ -1279,8 +1279,8 @@ module fluid_smol_fabric #(
         .dbg_cap_err       (e_lin1)
     );
 
-    // 6. pe_smol_rope (0xD600, out6 -> direct channel to u_attn, DDR3 port 4, Mul port 3)
-    pe_smol_rope #(
+    // 6. pe_rope (0xD600, out6 -> direct channel to u_attn, DDR3 port 4, Mul port 3)
+    pe_rope #(
         .PE_ID      (`PE_ID_ROPE),
         .OUT_DEST   (`PE_ID_ATTN_KV),
         .NUM_LAYERS (NUM_LAYERS),
@@ -1318,8 +1318,8 @@ module fluid_smol_fabric #(
         .dbg_cap_err     (e_rope)
     );
 
-    // 7. pe_smol_attn_gqa (0xD300, 3x GQA KV-Tile Reuse + 2:1 Head-Split, K_WIDE=2 -> 21.25/24 DSP, 2x faster K-dot!)
-    pe_smol_attn_gqa #(
+    // 7. pe_attn_gqa (0xD300, 3x GQA KV-Tile Reuse + 2:1 Head-Split, K_WIDE=2 -> 21.25/24 DSP, 2x faster K-dot!)
+    pe_attn_gqa #(
         .PE_ID      (`PE_ID_ATTN_KV),
         .OUT_DEST   (`PE_ID_FORK_QKV),
         .OUT_PORT   (`LIN0_PORT_WO),
@@ -1371,8 +1371,8 @@ module fluid_smol_fabric #(
         .dbg_cap_err       (e_attn)
     );
 
-    // 8. pe_smol_swiglu (0xD700, 2-port join Gate/Up, out8 -> direct channel to u_fork_qkv for 2:1 WDOWN!, Mul port 5)
-    pe_smol_swiglu #(
+    // 8. pe_swiglu (0xD700, 2-port join Gate/Up, out8 -> direct channel to u_fork_qkv for 2:1 WDOWN!, Mul port 5)
+    pe_swiglu #(
         .PE_ID      (`PE_ID_SWIGLU),
         .OUT_DEST   (`PE_ID_FORK_QKV),
         .OUT_PORT   (`LIN0_PORT_WDOWN),
@@ -1409,8 +1409,8 @@ module fluid_smol_fabric #(
     wire vec_p0_in_rdy;
     assign fres_p0_rdy = fres_p0_killed ? 1'b1 : vec_p0_in_rdy;
 
-    // 9. pe_smol_vec_add (0xD400, 2-port streaming residual add + tag advance, out9 -> in7)
-    pe_smol_vec_add #(
+    // 9. pe_vec_add (0xD400, 2-port streaming residual add + tag advance, out9 -> in7)
+    pe_vec_add #(
         .PE_ID      (`PE_ID_VEC_ADD),
         .DEST_LOOP  (`PE_ID_FORK_RES),
         .DEST_FINAL (`PE_ID_RMSNORM),

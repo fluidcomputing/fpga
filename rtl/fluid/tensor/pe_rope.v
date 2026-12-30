@@ -1,4 +1,4 @@
-// Canonical 256-Bit FLUID Streaming RoPE PE for SmolLM2-135M (pe_smol_rope, 0xD600)
+// Canonical 256-Bit FLUID Streaming RoPE PE for SmolLM2-135M (pe_rope, 0xD600)
 //
 // ZERO smol_tensor_mem!
 //   - Port 0: Q chunks (`seq_id = 0..287`, 9 heads x 32 chunks/head) from `pe_smol_linear_0`
@@ -8,13 +8,13 @@
 //     (saves 32 SSRAMs vs distributed RAM!).
 //   - Enforces hardware-minted capability (`fluid_cap_check` + exact 8-beat RoPE DDR3 bounds)!
 
-`include "smol_defs.vh"
+`include "tensor_defs.vh"
 `include "pe_interface.vh"
 
-module pe_smol_rope #(
+module pe_rope #(
     parameter [15:0] PE_ID       = `PE_ID_ROPE,
     parameter [15:0] OUT_DEST    = `PE_ID_ATTN_KV,
-    parameter        NUM_LAYERS  = `SMOL_LAYERS,
+    parameter        NUM_LAYERS  = `TENSOR_LAYERS,
     parameter        ENFORCE_CAP = 1
 )(
     input  wire clk,

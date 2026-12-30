@@ -1,4 +1,4 @@
-// Shared 4-Stage Pipelined Native Signed 48x37 -> 64-Bit DSP Multiplier (smol_shared_mul)
+// Shared 4-Stage Pipelined Native Signed 48x37 -> 64-Bit DSP Multiplier (tensor_shared_mul)
 //
 // Native signed radix-2^35 decomposition (ZERO abs/negation, -200 LUT, -30 ALU, -145 FF, 6->4 cyc!):
 //   a = a_hi[12:0] * 2^35 + a_lo[34:0]  (a_hi signed 13b, a_lo unsigned 35b)
@@ -10,7 +10,7 @@
 // Total: 3.0 DSPs, ZERO ALU54D / MULTADDALU18X18 / MULTALU36X18!
 // Exact 4-cycle latency: `pre_done` at Stage 3 (`s3_v`), `done` + `res` at Stage 4.
 
-module smol_shared_mul (
+module tensor_shared_mul (
     input  wire               clk,
     input  wire               rst,
     input  wire               start,

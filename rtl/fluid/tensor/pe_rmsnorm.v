@@ -1,4 +1,4 @@
-// Canonical 256-Bit FLUID Streaming RMSNorm PE for SmolLM2-135M (pe_smol_rmsnorm, 0xD100)
+// Canonical 256-Bit FLUID Streaming RMSNorm PE for SmolLM2-135M (pe_rmsnorm, 0xD100)
 //
 // ZERO smol_tensor_mem! Area-optimized bit-exact datapath (-450 LUTs / -245 CLS):
 //   - Pre-loads eps*576 = 1,545,984 into sum_sq (deletes S_DIV_ADD_L/H + 27b adder!)
@@ -6,16 +6,16 @@
 //   - 26-step binary-search isqrt via idle u_mul_service (deletes sq_rem[51:0] + 5:1/6:1 math_a/b!)
 //   - Offloads inv_rms_q16 = floor(2^30 / sq_root) to u_qdiv_service Port 3 (inv30 mode)!
 
-`include "smol_defs.vh"
+`include "tensor_defs.vh"
 `include "pe_interface.vh"
 
-module pe_smol_rmsnorm #(
+module pe_rmsnorm #(
     parameter [15:0] PE_ID       = `PE_ID_RMSNORM,
     parameter [15:0] DEST_ATTN   = `PE_ID_FORK_QKV,
     parameter [15:0] DEST_FFN    = `PE_ID_FORK_GU,
     parameter [15:0] DEST_FINAL  = `PE_ID_MATMUL_Q,
     parameter [7:0]  PORT_FINAL  = `LIN0_PORT_LM,
-    parameter        NUM_LAYERS  = `SMOL_LAYERS,
+    parameter        NUM_LAYERS  = `TENSOR_LAYERS,
     parameter        ENFORCE_CAP = 1
 )(
     input  wire clk,
@@ -58,7 +58,7 @@ module pe_smol_rmsnorm #(
     output wire dbg_cap_err
 );
 
-    localparam CHUNKS = `SMOL_D_CHUNKS; // 288
+    localparam CHUNKS = `TENSOR_D_CHUNKS; // 288
 
     // Local 576 x 32-bit activation buffer (2 BSRAMs: x_even[0:287], x_odd[0:287])
     (* syn_ramstyle = "block_ram" *) reg signed [31:0] x_even [0:511];

@@ -37,11 +37,11 @@ All PEs are generic canonical 256-bit FLUID modules in [`../rtl/fluid/`](../rtl/
   - `pe_capmint.v` (`0xB000`) + `fluid_cap_check.v` — hardware capability root-of-trust with 16-bit LFSR nonce & per-PE bounds/rights/PID enforcement.
   - `pe_fork.v` (unmodified) wrapped by `pe_fork_cap.v` (`0x6000`, `0x6001`) — capability-checked fan-out.
 - **System / Storage / Inter-Board I/O PEs ([`../rtl/fluid/`](../rtl/fluid/)):**
-  - `pe_smol_boot.v` (`0xA000`) — autonomous post-calibration boot PE (`FLUIDGR1` descriptor → `CapMint` → `PE_SD_IO`).
-  - `pe_smol_sd_io.v` (`0xC100`) + `sd_ddr_loader.v` — capability-enforced MicroSD SPI weight loader with GF(2⁸) LFSR-8 integrity check (`0x92`).
-  - `pe_smol_link.v` (`0xC200`) — full-duplex 7-bit + toggle + USB CRC-5 inter-board link PE over `PMOD0 + PMOD1`, carrying full 256-bit router-to-router FLUID tokens (`0xFC..0xFF`) for control, capabilities, and synchronized aborts plus capability-bound bulk activation streams (`0x00..0xFB`).
+  - `pe_boot.v` (`0xA000`) — autonomous post-calibration boot PE (`FLUIDGR1` descriptor → `CapMint` → `PE_SD_IO`).
+  - `pe_sd_io.v` (`0xC100`) + `sd_ddr_loader.v` — capability-enforced MicroSD SPI weight loader with GF(2⁸) LFSR-8 integrity check (`0x92`).
+  - `pe_link.v` (`0xC200`) — full-duplex 7-bit + toggle + USB CRC-5 inter-board link PE over `PMOD0 + PMOD1`, carrying full 256-bit router-to-router FLUID tokens (`0xFC..0xFF`) for control, capabilities, and synchronized aborts plus capability-bound bulk activation streams (`0x00..0xFB`).
 - **Tensor Dataflow PEs ([`../rtl/fluid/tensor/`](../rtl/fluid/tensor/)):**
-  - `pe_smol_embed.v` (`0xD000`), `pe_smol_rmsnorm.v` (`0xD100`), `pe_smol_linear.v` (`0xD200` 16-MAC + `0xD201` 8-MAC with double-buffered `85`-beat DDR3 prefetch), `pe_smol_attn_gqa.v` (`0xD300`, 2:1 head-split + 3× GQA KV-tile reuse + 2-wide `V_MAC`), `pe_smol_vec_add.v` (`0xD400`), `pe_smol_rope.v` (`0xD600`), `pe_smol_swiglu.v` (`0xD700`), plus shared services (`ddr3_smol_bridge.v`, `smol_mul_service.v`, `smol_qdiv_service.v`).
+  - `pe_embed.v` (`0xD000`), `pe_rmsnorm.v` (`0xD100`), `pe_linear_nf4.v` (`0xD200` 16-MAC + `0xD201` 8-MAC with double-buffered `85`-beat DDR3 prefetch), `pe_attn_gqa.v` (`0xD300`, 2:1 head-split + 3× GQA KV-tile reuse + 2-wide `V_MAC`), `pe_vec_add.v` (`0xD400`), `pe_rope.v` (`0xD600`), `pe_swiglu.v` (`0xD700`), plus shared services (`ddr3_bridge.v`, `tensor_mul_service.v`, `tensor_qdiv_service.v`).
 
 ---
 

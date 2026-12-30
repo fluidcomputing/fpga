@@ -1,4 +1,4 @@
-// Canonical 256-Bit FLUID 2-Port Join SwiGLU PE for SmolLM2-135M (pe_smol_swiglu, 0xD700)
+// Canonical 256-Bit FLUID 2-Port Join SwiGLU PE for SmolLM2-135M (pe_swiglu, 0xD700)
 //
 // ZERO smol_tensor_mem!
 //   - Port 0: 768 `gate` chunks (`seq_id = 0..767`, 2 x Q15.16) from `pe_smol_linear_0` (WGATE)
@@ -9,10 +9,10 @@
 //   - Computes exact bit-exact `y[i] = clamp(silu(gate[i]) * up[i], +/- 2^30)` via `sig_lut.mem`
 //     and streams 768 canonical 256-bit FLUID chunk tokens directly to `OUT_DEST`!
 
-`include "smol_defs.vh"
+`include "tensor_defs.vh"
 `include "pe_interface.vh"
 
-module pe_smol_swiglu #(
+module pe_swiglu #(
     parameter [15:0] PE_ID       = `PE_ID_SWIGLU,
     parameter [15:0] OUT_DEST    = `PE_ID_MATMUL_Q,
     parameter [7:0]  OUT_PORT    = `LIN0_PORT_WDOWN,
@@ -47,7 +47,7 @@ module pe_smol_swiglu #(
     output wire dbg_cap_err
 );
 
-    localparam CHUNKS = `SMOL_FF_CHUNKS; // 768
+    localparam CHUNKS = `TENSOR_FF_CHUNKS; // 768
     wire        tp_active       = (TP_ONLY != 0) ? 1'b1 : tp_en;
     wire [10:0] active_elems    = tp_active ? 11'd768 : 11'd1536;
     wire [10:0] active_elems_m1 = tp_active ? 11'd767 : 11'd1535;

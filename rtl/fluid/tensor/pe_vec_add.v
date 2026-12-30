@@ -1,4 +1,4 @@
-// Canonical 256-Bit FLUID Streaming Vector Add & Layer-Tag PE (pe_smol_vec_add, 0xD400)
+// Canonical 256-Bit FLUID Streaming Vector Add & Layer-Tag PE (pe_vec_add, 0xD400)
 //
 // ZERO smol_tensor_mem! Pure FLUID 2-port streaming dataflow join:
 //   - Port 0: 288 residual chunks (seq_id = 0..287, value = {x_odd[31:0], x_even[31:0]} Q15.16)
@@ -7,14 +7,14 @@
 //   - Computes 2 parallel Q15.16 saturating additions (clamp +/- 2^30) and streams the
 //     summed 256-bit FLUID token IMMEDIATELY with advanced canonical FLUID tags.
 
-`include "smol_defs.vh"
+`include "tensor_defs.vh"
 `include "pe_interface.vh"
 
-module pe_smol_vec_add #(
+module pe_vec_add #(
     parameter [15:0] PE_ID       = `PE_ID_VEC_ADD,
     parameter [15:0] DEST_LOOP   = `PE_ID_FORK_RES,
     parameter [15:0] DEST_FINAL  = `PE_ID_RMSNORM,
-    parameter        NUM_LAYERS  = `SMOL_LAYERS,
+    parameter        NUM_LAYERS  = `TENSOR_LAYERS,
     parameter        ENFORCE_CAP = 1
 )(
     input  wire clk,
@@ -49,7 +49,7 @@ module pe_smol_vec_add #(
     output wire dbg_cap_err
 );
 
-    localparam CHUNKS = `SMOL_D_CHUNKS; // 288
+    localparam CHUNKS = `TENSOR_D_CHUNKS; // 288
 
     // Local 288 x 64-bit residual buffer (2 BSRAMs: even + odd)
     (* syn_ramstyle = "block_ram" *) reg signed [31:0] res_even [0:511];

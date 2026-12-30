@@ -1,5 +1,5 @@
 // Canonical 256-Bit FLUID 3-Port Join GQA Attention + Capability-Protected DDR3 KV-Cache PE
-// (pe_smol_attn_gqa, PE_ID = 0xD300)
+// (pe_attn_gqa, PE_ID = 0xD300)
 //
 // Phase 3 Upgrade:
 //   - 3x GQA KV-Tile Reuse: fetches each K and V beat ONCE per KV head from DDR3 and reuses
@@ -11,10 +11,10 @@
 //       * tp_mode == 2 (Rank 1):  1 KV head  (3 Q heads, 160 in ->  96 out)
 //   - 100% LSB bit-exact against golden reference; full hardware `fluid_cap_check` enforced!
 
-`include "smol_defs.vh"
+`include "tensor_defs.vh"
 `include "pe_interface.vh"
 
-module pe_smol_attn_gqa #(
+module pe_attn_gqa #(
     parameter [15:0] PE_ID       = `PE_ID_ATTN_KV,
     parameter [15:0] OUT_DEST    = `PE_ID_MATMUL_Q,
     parameter [7:0]  OUT_PORT    = `LIN0_PORT_WO,
@@ -407,7 +407,7 @@ module pe_smol_attn_gqa #(
     reg [1:0]  m3_qsub;
     reg signed [42:0] m3_vp_sum;
 
-    // Background K-dot score scaling pipeline (overlaps smol_mul_service 100% with next q_sub/t_idx -> 0 stall!)
+    // Background K-dot score scaling pipeline (overlaps tensor_mul_service 100% with next q_sub/t_idx -> 0 stall!)
     reg signed [37:0] k_dot_sh10;
     reg [8:0]         k_sc_tidx_r, k_mul_tidx_r, k_wr_tidx_r;
     reg [1:0]         k_sc_qsub_r, k_mul_qsub_r, k_wr_qsub_r;

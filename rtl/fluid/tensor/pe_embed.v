@@ -1,4 +1,4 @@
-// Canonical 256-Bit FLUID Embedding PE for SmolLM2-135M (pe_smol_embed, 0xD000)
+// Canonical 256-Bit FLUID Embedding PE for SmolLM2-135M (pe_embed, 0xD000)
 //
 // ZERO smol_tensor_mem! ZERO custom 201-bit packet!
 //   - Receives 1 canonical 256-bit FLUID prompt token (value[15:0]=tok_id,
@@ -10,10 +10,10 @@
 //     tokens (`seq_id = 0..287`, `value = {x[2*seq+1], x[2*seq]}`) straight to
 //     `OUT_DEST` (`PE_ID_FORK_RES = 0x6000`)!
 
-`include "smol_defs.vh"
+`include "tensor_defs.vh"
 `include "pe_interface.vh"
 
-module pe_smol_embed #(
+module pe_embed #(
     parameter [15:0] PE_ID       = `PE_ID_EMBED,
     parameter [15:0] OUT_DEST    = `PE_ID_FORK_RES,
     parameter [7:0]  OUT_PORT    = 8'd0,

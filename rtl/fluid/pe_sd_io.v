@@ -1,4 +1,4 @@
-// Canonical 256-Bit FLUID Storage I/O PE (pe_smol_sd_io, PE_ID = 0xC100)
+// Canonical 256-Bit FLUID Storage I/O PE (pe_sd_io, PE_ID = 0xC100)
 //
 // Zero-BSRAM, zero-h_cap_tail, hardware-capability-enforced MicroSD (SDHC/SDXC/SDSC) SPI I/O PE.
 //
@@ -8,10 +8,10 @@
 //   - On `S_CAP_CHK`, `in_ready==1` accepts the token and samples `fluid_cap_check` (u_cap)
 //     after 2 full clock cycles — ZERO 128-bit `h_cap_tail` register duplication!
 
-`include "smol_defs.vh"
+`include "tensor_defs.vh"
 `include "pe_interface.vh"
 
-module pe_smol_sd_io #(
+module pe_sd_io #(
     parameter [15:0]  PE_ID         = `PE_ID_SD_IO,
     parameter integer ENFORCE_CAP   = 1,
     parameter integer EXT_CAP       = 0,

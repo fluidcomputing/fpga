@@ -1,4 +1,4 @@
-// Shared Multi-Port Arbitrated Divider Service (smol_qdiv_service)
+// Shared Multi-Port Arbitrated Divider Service (tensor_qdiv_service)
 //
 // Modes:
 //   - Standard Quant (inv20=0, inv30=0):
@@ -11,7 +11,7 @@
 //   - RMSNorm Inv30 (inv30=1):
 //       inv_step[30:0] = floor(2^30 / sq_root[25:0])    (31 restoring iterations)
 
-module smol_qdiv_service #(
+module tensor_qdiv_service #(
     parameter N_PORTS = 4
 )(
     input  wire                  clk,

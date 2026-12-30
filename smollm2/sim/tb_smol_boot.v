@@ -14,7 +14,7 @@
 //   T7: Host-triggered PE_BOOT (0xA000, port 1) capability-preserving reload -> TTYPE_UINT64 OK & exact DDR3!
 
 `timescale 1ns/1ps
-`include "smol_defs.vh"
+`include "tensor_defs.vh"
 
 module tb_smol_boot;
 

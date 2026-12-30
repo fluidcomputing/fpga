@@ -201,5 +201,5 @@ INS_LOC "u_ddr3/g_pll_gw2a.u_pll/u_rpll" PLL_L[0];
 // Separating only the 2 DSP-heavy linear PEs prevents DSP-row contention while giving the router full freedom!
 INS_LOC "u_fabric/u_lin0/*" R[10:32]C[1:55];
 INS_LOC "u_fabric/u_lin1/*" R[28:52]C[1:55];
-// Keep ddr3_smol_bridge on the left half next to QuickDDR3 (C1..C32) to cut cur_addr_r -> u_core/f_hit!
+// Keep ddr3_bridge on the left half next to QuickDDR3 (C1..C32) to cut cur_addr_r -> u_core/f_hit!
 INS_LOC "u_fabric/u_ddr_bridge/*" R[25:52]C[1:32];

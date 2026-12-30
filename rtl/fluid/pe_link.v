@@ -1,4 +1,4 @@
-// Canonical 256-Bit FLUID Inter-Board Link PE (pe_smol_link, PE_ID = 0xC200)
+// Canonical 256-Bit FLUID Inter-Board Link PE (pe_link, PE_ID = 0xC200)
 //
 // Phase 3 Full FLUID Fidelity Dual-Mode Inter-Chip Bridge (2 BSRAM, 0 DSP):
 //   1. Full 256-Bit Transparent FLUID Token Tunnel (tags 0xFC..0xFF = 4 x 64-bit words):
@@ -17,9 +17,9 @@
 //          and flags `link_crc_err` / `dbg_link_err` (zero silent corruption!).
 //        - Registered 1-entry `qimp` output stage breaks cross-die timing to u_lin0/local_mem!
 
-`include "smol_defs.vh"
+`include "tensor_defs.vh"
 
-module pe_smol_link #(
+module pe_link #(
     parameter [15:0] PE_ID       = `PE_ID_LINK,
     parameter integer TOG_PERIOD = 13,
     parameter integer HALF_TICK  = 5,
@@ -280,7 +280,7 @@ module pe_smol_link #(
     // synthesis translate_off
     always @(posedge clk) begin
         if (rst_n && !tp_rst && do_tx_wr_lo && tx_hi_pend) begin
-            $display("FATAL [pe_smol_link]: back-to-back tx_push collision!");
+            $display("FATAL [pe_link]: back-to-back tx_push collision!");
             $finish;
         end
     end

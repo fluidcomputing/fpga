@@ -1,4 +1,4 @@
-// Canonical 256-Bit FLUID Autonomous Boot PE (pe_smol_boot, PE_ID = 0xA000)
+// Canonical 256-Bit FLUID Autonomous Boot PE (pe_boot, PE_ID = 0xA000)
 //
 // Zero-BSRAM, 100% canonical 256-bit FLUID self-boot PE!
 //
@@ -18,10 +18,10 @@
 //   - port 1: capability-preserving reload (probe -> DMA using caller's EXACT capability token,
 //             so PE_SD_IO enforces the caller's rights/bounds/seal without re-minting!)
 
-`include "smol_defs.vh"
+`include "tensor_defs.vh"
 `include "pe_interface.vh"
 
-module pe_smol_boot #(
+module pe_boot #(
     parameter [15:0]  PE_ID     = `PE_ID_BOOT,
     parameter integer AUTO_BOOT = 1
 )(

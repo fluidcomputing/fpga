@@ -1,4 +1,4 @@
-// Multi-Port Capability-Enforced Full-Rate 128-Bit DDR3MI Service (ddr3_smol_bridge)
+// Multi-Port Capability-Enforced Full-Rate 128-Bit DDR3MI Service (ddr3_bridge)
 //
 // CANONICAL FLUID + UG290 LIVE-SILICON PROTOCOL:
 //   - 7 round-robin arbitrated PE read ports:
@@ -10,9 +10,9 @@
 //   - 2-stage pipelined round-robin arbiter closes timing cleanly at >84 MHz!
 //   - Strict UG290 combinational cmd_en / wr_data_en gating!
 
-`include "smol_defs.vh"
+`include "tensor_defs.vh"
 
-module ddr3_smol_bridge #(
+module ddr3_bridge #(
     parameter N_RD_PORTS      = 7,
     parameter CHECK_PE_BOUNDS = 0
 )(
@@ -46,7 +46,7 @@ module ddr3_smol_bridge #(
     input  wire                       pe_rd_b0_stall,
     input  wire                       pe_rd_b1_will_pop,
 
-    // PE single-beat WRITE interface (KV-cache writes from pe_smol_attn_gqa)
+    // PE single-beat WRITE interface (KV-cache writes from pe_attn_gqa)
     input  wire         pe_wr_valid,
     input  wire [22:0]  pe_wr_beat,
     input  wire [127:0] pe_wr_data,
@@ -241,7 +241,7 @@ module ddr3_smol_bridge #(
     wire slot_free   = !rd_q_valid || rd_q_pop;
 
     // Zero-FF ping-pong dual-bank prefetch (2.00 cyc/beat zero-bubble on BOTH u_lin0 & u_lin1 over 128b bus!)
-    // pe_rd_b1_will_pop guarantees u_lin1 pops next cycle -> 100% deadlock-free with pe_smol_rope!
+    // pe_rd_b1_will_pop guarantees u_lin1 pops next cycle -> 100% deadlock-free with pe_rope!
     wire b0_has_data = (b0_wr_ptr != b0_rd_ptr);
     wire b1_has_data = (b1_wr_ptr != b1_rd_ptr);
     // Gate Bank 1 prefetch strictly on registered 1-FF pe_rd_b1_will_pop (0-comb-level -> closes 84.375 MHz rd_fifo/ADB!)
